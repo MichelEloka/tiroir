@@ -265,9 +265,11 @@ JOURNAL = [{"version": v, "date": "", "points": [f"nouveauté {v}"]} for v in ("
 def test_nouveautes_depuis_la_version_utilisee(t, github, monkeypatch, vue, attendu):
     monkeypatch.setattr(maj, "journal", lambda: JOURNAL)
     t.maj._regler(vue=vue)
+    installateur = t.dossier / "mises-a-jour" / "Tiroir-Installation-1.2.0.exe"
+    installateur.touch()
     assert [v["version"] for v in t.maj.nouveautes()] == attendu
     t.maj.lues()
-    assert t.maj.nouveautes() == []
+    assert t.maj.nouveautes() == [] and not installateur.exists(), "l'installateur a servi : ses 180 Mo sont rendus"
 
 
 def test_premiere_installation_sans_annonce(t):
