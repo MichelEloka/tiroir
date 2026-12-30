@@ -26,16 +26,16 @@ def facture(n, echeance=None, nom="Plomberie Imaginaire SARL"):
 def dites(t):
     """Ce que Windows aurait affiché : (titre, texte, clic)."""
     res = []
-    t.alertes.notifieur.montrer = lambda *x: res.append(x)
+    t.alertes.notifieur.essayer = lambda *x: annoncer.vue and res.append(x) is None
     t.alertes.present = lambda: True
 
     def annoncer():
-        t.alertes.derniere = 0
+        t.alertes.apres = 0
         avant = len(res)
         t.alertes.tour()
         return [x[:2] for x in res[avant:]]
 
-    annoncer.res = res
+    annoncer.res, annoncer.vue = res, True  # vue : Windows montre l'alerte
     return annoncer
 
 
@@ -123,7 +123,7 @@ def test_deux_alertes_ne_se_suivent_pas_de_trop_pres(t, poser, dites):
         traiter(t)
         t.alertes.tour()
     assert len(dites.res) == 1
-    t.alertes.derniere -= alertes.ECART
+    t.alertes.apres -= alertes.ECART
     t.alertes.tour()
     assert len(dites.res) == 2
 
@@ -536,3 +536,54 @@ def test_une_erreur_imprevue_n_arrete_pas_la_surveillance(t):
     t.reveil.set()
     fil.join(10)
     assert not fil.is_alive()
+
+
+def test_ne_pas_deranger_remet_l_alerte_a_plus_tard(t, poser, dites, monkeypatch):
+    """Windows jette l'alerte : Tiroir la garde, sans insister, et y joint ce qui arrive entre-temps."""
+    dites.vue = False
+    poser("a.pdf", facture(1, date.today() + timedelta(days=3)))
+    traiter(t)
+    assert dites() == [] and etats(t) == [alertes.A_DIRE] and t.alertes.nombre() == 1
+    assert t.base.document(1)["rappel"] == 0 and t.alertes.apres > time.time() + alertes.PLUS_TARD - 60
+    poser("b.pdf", facture(2, nom="Garage Fictif SARL"))
+    traiter(t)
+    dites.vue = True
+    t.alertes.tour()  # pas encore l'heure
+    assert dites.res == [] and [x[0] for x in dites()] == ["2 nouvelles factures"] and etats(t) == [alertes.DITE] * 2
+
+    # vue dans Tiroir pendant que Windows la refusait : elle ne revient pas
+    poser("c.pdf", facture(3, nom="Imprimerie Fictive SARL"))
+    traiter(t)
+    t.alertes.apres, t.alertes.notifieur.essayer = 0, lambda *x: t.alertes.vues(3)
+    t.alertes.tour()
+    assert etats(t) == [alertes.DITE] * 2 + [alertes.RIEN]
+
+    # toutes les notifications coupées : inutile d'insister, l'accueil les montre
+    monkeypatch.setattr(alertes, "permises", lambda: False)
+    poser("d.pdf", facture(4, nom="Menuiserie Fictive SARL"))
+    traiter(t)
+    t.alertes.apres = 0
+    t.alertes.tour()
+    assert etats(t)[3] == alertes.DITE and t.alertes.apres < time.time() + 60
+
+
+def test_ne_pas_deranger_ne_consomme_pas_un_rappel(t, dites, monkeypatch):
+    monkeypatch.setattr(alertes, "DELAI", 0)
+    monkeypatch.setattr(t.messagerie, "lien", lambda: {"etat": "a_connecter", "client": "outlook", "nom": "Outlook"})
+    dites.vue = False
+    assert dites() == [] and t.base.reglages()["rappels"] == {}
+    dites.vue = True
+    assert len(dites()) == 1 and "a_connecter" in t.base.reglages()["rappels"] and dites() == []
+
+
+def test_ne_pas_deranger_ne_retient_pas_tiroir_en_memoire(t, poser, dites):
+    """Sans veille, fenêtre fermée : Tiroir s'arrête même si Windows refuse l'alerte. L'accueil la montrera."""
+    arrets = []
+    t.alertes.quitter = lambda: arrets.append(1)
+    dites.vue = False
+    poser("a.pdf", facture(1))
+    traiter(t)
+    assert dites() == [] and not arrets
+    t.alertes.partir = True  # la fenêtre se ferme pendant la demi-heure d'attente
+    t.alertes.tour()
+    assert arrets == [1] and etats(t) == [alertes.A_DIRE]

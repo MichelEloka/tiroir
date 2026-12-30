@@ -21,6 +21,7 @@ TYPES = ("facture", "devis")
 RIEN, A_DIRE, DITE = 0, 1, 2  # documents.alerte. DITE : annoncée par Windows, pas encore vue dans Tiroir
 NOUVEAUX = "alerte>0 AND type IN ('facture','devis') AND statut IN ('classe','verifier')"
 ECART = 20  # secondes entre deux alertes
+PLUS_TARD = 30 * 60  # secondes : « Ne pas déranger » fait disparaître l'alerte sans en garder trace, Tiroir la représente
 DELAI = 5 * 60  # secondes : une messagerie rouverte aussitôt ne mérite pas de rappel
 ENCORE = timedelta(hours=4)  # entre deux rappels, tant que la source reste déconnectée
 PATIENCE = timedelta(minutes=30)  # une longue file d'attente ne retarde pas l'alerte plus longtemps
@@ -36,7 +37,7 @@ class Alertes:
         self.pages, self.partir = 0, False  # fenêtres de Tiroir ouvertes ; s'arrêter dès que tout est lu
         self.verrou = threading.Lock()
         self.aller, self.suivie = {"n": 0, "route": "/"}, threading.Event()
-        self.derniere = 0.0
+        self.apres, self.refusee = 0.0, False  # pas d'alerte avant cette heure ; la dernière n'a pas été montrée par Windows
         self.lien = ""  # état de la messagerie au tour précédent
         self.coupees: dict[str, float] = {}  # source déconnectée → depuis quand
 
@@ -56,8 +57,11 @@ class Alertes:
         if perimes := set(r["rappels"]) - set(coupures):
             self.base.regler(rappels={c: q for c, q in r["rappels"].items() if c not in perimes})
         self.montrer_icone(lien, coupures)
-        if time.time() - self.derniere >= ECART and not (self._documents(r) or self._sources(r, coupures)) and self.partir and not self.pages and not self._en_file():
-            self.quitter()
+        partir = self.partir and not self.pages and not self._en_file()
+        if time.time() >= self.apres or partir and self.refusee:
+            reste = self._documents(r) or self._sources(r, coupures)
+            if partir and (not reste or self.refusee):  # une alerte refusée ne le retient pas : l'accueil la montrera
+                self.quitter()
 
     # ---- ce qu'il y a à dire
 
@@ -103,7 +107,7 @@ class Alertes:
 
     def _documents(self, r: dict) -> bool:
         """Devis et factures arrivés, puis échéances. Renvoie vrai s'il y avait quelque chose à dire, même remis à plus tard."""
-        nouveaux = self.base.lire(f"SELECT {LEGERES} FROM documents WHERE {NOUVEAUX} AND alerte={A_DIRE} ORDER BY id")
+        nouveaux = self.base.lire(f"SELECT {LEGERES}, rappel FROM documents WHERE {NOUVEAUX} AND alerte={A_DIRE} ORDER BY id")
         dus = [] if nouveaux else self.dus(r)
         if not (nouveaux or dus):
             return False
@@ -114,9 +118,15 @@ class Alertes:
             for d in nouveaux:
                 self.base.changer(d["id"], alerte=DITE)
             limite = (date.today() + timedelta(days=r["alerte_jours"])).isoformat()
-            for d in dus or (d for d in nouveaux if len(nouveaux) == 1 and d["suivi"] == "a_payer" and d["date_echeance"] and d["date_echeance"] <= limite):
+            dites = dus or [d for d in nouveaux if len(nouveaux) == 1 and d["suivi"] == "a_payer" and d["date_echeance"] and d["date_echeance"] <= limite and not d["rappel"]]
+            for d in dites:
                 self.base.changer(d["id"], rappel=1)  # l'alerte donne l'échéance : inutile d'en faire une seconde
-        self._annoncer(*(dire_arrivees(nouveaux, r) if nouveaux else dire_echeances(dus, r["alerte_jours"])))
+        if not self._annoncer(*(dire_arrivees(nouveaux, r) if nouveaux else dire_echeances(dus, r["alerte_jours"]))):
+            with self.base.transaction():
+                for d in nouveaux:  # sauf ceux vus entre-temps dans Tiroir
+                    self.base.ecrire(f"UPDATE documents SET alerte={A_DIRE} WHERE id=? AND alerte={DITE}", d["id"])
+                for d in dites:
+                    self.base.changer(d["id"], rappel=0)
         return True
 
     def _sources(self, r: dict, coupures: dict) -> bool:
@@ -124,15 +134,17 @@ class Alertes:
         for c, (titre, texte, route, encore) in coupures.items():
             avant = r["rappels"].get(c)
             if time.time() - self.coupees[c] >= DELAI and (not avant or maintenant - datetime.fromisoformat(avant) >= encore) and self.present():
-                self.base.regler(rappels={**r["rappels"], c: maintenant.isoformat(timespec="seconds")})
-                self._annoncer(titre, texte, route)
+                if self._annoncer(titre, texte, route):
+                    self.base.regler(rappels={**r["rappels"], c: maintenant.isoformat(timespec="seconds")})
                 return True
         return False
 
-    def _annoncer(self, titre: str, texte: str, route: str) -> None:
-        self.derniere = time.time()
-        self.notifieur.montrer(titre, texte, lambda: self.ouvrir(route))
+    def _annoncer(self, titre: str, texte: str, route: str) -> bool:
+        """Faux si Windows ne l'a pas montrée : à redire plus tard. Si l'utilisateur a coupé toutes les notifications, l'accueil de Tiroir suffit."""
+        dite = not permises() or self.notifieur.essayer(titre, texte, lambda: self.ouvrir(route))
+        self.refusee, self.apres = not dite, time.time() + (ECART if dite else PLUS_TARD)
         self.t.prevenir()
+        return dite
 
     # ---- l'icône près de l'heure
 

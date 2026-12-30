@@ -66,7 +66,7 @@ La fréquence, le modèle de nom et les règles valent pour tous les dossiers.
 
 ## Alertes
 
-Tiroir peut **veiller en arrière-plan** : il démarre avec Windows, sans fenêtre, et surveille les dossiers et la messagerie. Son icône reste près de l'heure ; un clic droit permet d'analyser tout de suite, de voir l'état de la messagerie ou de l'arrêter. C'est proposé au premier lancement, puis dans Réglages > Alertes. Mesuré au repos : 24 Mo de mémoire, aucune activité du processeur en 20 secondes.
+Tiroir peut **veiller en arrière-plan** : il démarre avec Windows, sans fenêtre, et surveille les dossiers et la messagerie. Son icône est près de l'heure, souvent derrière la flèche « ^ » de Windows 11 ; un clic droit permet d'analyser tout de suite, de voir l'état de la messagerie ou de l'arrêter. C'est proposé au premier lancement, puis dans Réglages > Alertes. Mesuré au repos : 24 Mo de mémoire, aucune activité du processeur en 20 secondes.
 
 | Alerte Windows | Quand |
 |---|---|
@@ -75,7 +75,7 @@ Tiroir peut **veiller en arrière-plan** : il démarre avec Windows, sans fenêt
 | Messagerie fermée ou qui ne répond plus, dossier introuvable | Après 5 minutes, puis toutes les 4 heures tant que ce n'est pas réparé |
 | Outlook ou Thunderbird présent, mais jamais connecté à Tiroir | Une fois par jour |
 
-Un clic sur l'alerte ouvre le document ou le réglage concerné. Rien ne s'affiche quand la session est verrouillée ou que personne n'est devant l'ordinateur : l'alerte attend. Chaque genre se coupe séparément. Dans la fenêtre, les nouveaux devis et factures restent sur l'accueil jusqu'à ce qu'ils aient été vus, et l'état de la messagerie est toujours affiché en bas à gauche.
+Un clic sur l'alerte ouvre le document ou le réglage concerné. Rien ne s'affiche quand la session est verrouillée ou que personne n'est devant l'ordinateur : l'alerte attend. Elle attend aussi pendant « Ne pas déranger », qui la ferait disparaître : Tiroir réessaie toutes les demi-heures. Chaque genre se coupe séparément. Dans la fenêtre, les nouveaux devis et factures restent sur l'accueil jusqu'à ce qu'ils aient été vus, et l'état de la messagerie est toujours affiché en bas à gauche.
 
 Si les notifications de Windows sont coupées, Tiroir le signale et ouvre le bon réglage. Il ne le change jamais lui-même.
 

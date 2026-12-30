@@ -83,7 +83,7 @@ class Notifieur:
     def __init__(self, ouvrir: Callable[[], None], menu: Callable[[], list[Ligne]]):
         self.ouvrir, self.menu = ouvrir, menu
         self.clic = ouvrir
-        self.verrou = threading.Lock()
+        self.verrou, self.une_seule = threading.Lock(), threading.Lock()
         self.attente: deque = deque()
         self.vue = ("Tiroir", False)  # texte au survol, et point « il y a quelque chose à voir »
         self.fil: threading.Thread | None = None
@@ -112,10 +112,11 @@ class Notifieur:
 
     def essayer(self, titre: str, texte: str, clic: Callable[[], None], delai: float = 6) -> bool:
         """Vrai si l'alerte est restée à l'écran. Notifications coupées ou « Ne pas déranger » : faux."""
-        self.affichee.clear()
-        self.partie.clear()
-        self.montrer(titre, texte, clic)
-        return self.affichee.wait(delai) and not self.partie.wait(AUSSITOT)
+        with self.une_seule:
+            self.affichee.clear()
+            self.partie.clear()
+            self.montrer(titre, texte, clic)
+            return self.affichee.wait(delai) and (bool(ESSAIS) or not self.partie.wait(AUSSITOT))
 
     def _reveiller(self, message: int = REVEIL) -> None:
         with self.verrou:

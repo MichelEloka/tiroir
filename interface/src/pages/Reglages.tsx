@@ -71,7 +71,7 @@ function Alertes({ changer }: { changer: (c: Partial<R>, message?: string) => Pr
   const parametres = <Bouton icone={BellRing} onClick={() => tenter(() => envoyer('/api/alertes/parametres'))}>Ouvrir les notifications de Windows</Bouton>
   return (
     <div className="reglages">
-      <div className="ligne-reglage"><span><strong>Veiller en arrière-plan</strong><small>Tiroir démarre avec Windows, sans fenêtre, et continue quand vous fermez la sienne. Il surveille vos dossiers et votre messagerie, et vous prévient. Son icône reste près de l’heure : un clic droit permet de l’arrêter.</small></span>
+      <div className="ligne-reglage"><span><strong>Veiller en arrière-plan</strong><small>Tiroir démarre avec Windows, sans fenêtre, et continue quand vous fermez la sienne. Il surveille vos dossiers et votre messagerie, et vous prévient. Son icône est près de l’heure, souvent derrière la flèche « ^ » : un clic droit permet de l’arrêter.</small></span>
         <Interrupteur nom="Veiller en arrière-plan" actif={choix === 'oui' && demarre} changer={(v) => changer({ veille: v ? 'oui' : 'non' })} />
       </div>
       {choix === 'non' && <p className="bandeau">Tiroir s’arrête avec sa fenêtre : les alertes n’apparaissent que lorsqu’elle est ouverte.</p>}
@@ -97,7 +97,7 @@ function Alertes({ changer }: { changer: (c: Partial<R>, message?: string) => Pr
           <Bouton icone={BellRing} disabled={essai === 'en_cours'} onClick={essayer}>{essai === 'en_cours' ? 'Regardez en bas à droite…' : 'Envoyer une alerte d’essai'}</Bouton>
           {essai === 'vue' && <p role="status">Windows a montré l’alerte.</p>}
           {essai === 'cachee' && <>
-            <p role="status" className="bandeau"><BellOff size={18} aria-hidden />Windows n’a pas montré l’alerte. Vérifiez que « Ne pas déranger » est arrêté et que Tiroir a le droit d’envoyer des notifications.</p>
+            <p role="status" className="bandeau"><BellOff size={18} aria-hidden />Windows n’a pas montré l’alerte. Vérifiez que « Ne pas déranger » est arrêté et que Tiroir a le droit d’envoyer des notifications. En attendant, il garde ses alertes et réessaie toutes les demi-heures.</p>
             {parametres}
           </>}
         </>}
