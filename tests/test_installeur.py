@@ -256,6 +256,9 @@ def test_tiroir_se_met_a_jour_depuis_ses_versions_publiees(tmp_path):
         assert e["nouveautes"][0]["version"] == __version__ and e["nouveautes"][0]["points"], "l'utilisateur doit savoir ce qui a changé"
         assert len(programmes("service")) == 1 and programmes("fenetre"), "la fenêtre doit se rouvrir"
         assert api(i, "POST", "/api/maj/verifier", {})["maj"]["version"] is None
-        assert api(i, "POST", "/api/maj/lues", {})["nouveautes"] == []
         if IMAGES:
-            time.sleep(4)  # le temps que la fenêtre s'affiche, pour la photo
+            from PIL import ImageGrab
+
+            time.sleep(4)  # le temps que la fenêtre s'affiche
+            ImageGrab.grab().save(images / "maj-annonce.png")
+        assert api(i, "POST", "/api/maj/lues", {})["nouveautes"] == []
