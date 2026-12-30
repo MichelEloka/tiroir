@@ -2,6 +2,14 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.8.0 — 30 décembre 2026
+
+- Au premier lancement, Tiroir propose de relier la messagerie de votre ordinateur, Outlook ou Thunderbird, et de choisir les e-mails à prendre. « facture, devis » est déjà écrit, et l'aide montre comment aller plus loin.
+- Chaque étape du premier lancement peut être passée : Tiroir garde ce qu'il propose, et tout se change plus tard dans les réglages.
+- Dans le menu, un clic sur l'état de votre messagerie ouvre ses réglages : une flèche le montre maintenant.
+- Correction : sur un petit écran, ou quand Windows agrandit le texte, la fenêtre s'ouvrait plus grande que l'écran et ses boutons du bas étaient cachés.
+- Correction : dans l'installateur, une ligne de la page « IA locale » était coupée.
+
 ## 0.7.0 — 30 décembre 2026
 
 - Tiroir vous prévient dans Windows quand un devis ou une facture arrive, avec l'expéditeur, le montant et l'échéance. Un clic sur l'alerte ouvre le document. Ce qui arrive ensemble ne fait qu'une alerte.

@@ -126,7 +126,7 @@ def ecrire_conseil(fichier: Path, donnees: Path, a_cote: Path) -> None:
     lignes = ["[pc]", f"texte=Cet ordinateur : {decrire(pc)}.", f"nombre={len(avis)}", f"defaut={defaut}", f"deja={deja[0]['nom'] if deja else ''}"]
     for n, m in enumerate(avis, 1):
         origine = "fourni, sans téléchargement" if m["id"] in usb else "déjà présent" if m["present"] else f"{_go(m['taille'])} à télécharger"
-        detail = m["raison"] if m["etat"] == "impossible" else f"{m['surnom']}. {origine[0].upper()}{origine[1:]}, environ {m['attente']} par réponse, {m['justes']} bonnes réponses sur {m['sur']} à nos essais"
+        detail = m["raison"] if m["etat"] == "impossible" else f"{m['surnom']}. {origine[0].upper()}{origine[1:]}, environ {m['attente']} par réponse, {m['justes']} justes sur {m['sur']}"
         lignes += [f"[{n}]", f"id={m['id']}", f"nom={m['nom']}, {m['parametres']}{SUITE.get(m['etat'], '')}", f"detail={detail}", f"etat={m['etat']}", f"raison={m['raison']}"]
     fichier.write_text("\r\n".join(lignes) + "\r\n", "utf-16")  # le seul codage que Windows lit avec des accents dans un .ini
 

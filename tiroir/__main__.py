@@ -169,6 +169,14 @@ class Page:
         if WINDOWS and self._fenetre and self._fenetre.native:
             assombrir_titre(self._fenetre.native.Handle.ToInt64(), bool(sombre))
 
+    def preparer(self, sombre: bool) -> None:
+        """Juste avant de paraître. La barre de titre suit Tiroir, même si Windows est réglé autrement."""
+        from .systeme import WINDOWS, tenir_dans_l_ecran
+
+        self.theme(sombre)
+        if WINDOWS and self._fenetre and self._fenetre.native:
+            tenir_dans_l_ecran(self._fenetre.native.Handle.ToInt64())
+
     def devant(self) -> None:
         """Après un clic sur une alerte de Windows."""
         from .systeme import WINDOWS, passer_devant
@@ -205,7 +213,7 @@ def fenetre(d: Path, vers: str = "") -> None:
     sombre = theme == "sombre" or theme != "clair" and windows_sombre()
     page._fenetre = webview.create_window(
         "Tiroir", adresse, js_api=page, width=1280, height=840, min_size=(940, 620), background_color="#0B0F0E" if sombre else "#EFF2EF")
-    page._fenetre.events.before_show += lambda: page.theme(sombre)  # la barre de titre suit Tiroir, même si Windows est réglé autrement
+    page._fenetre.events.before_show += lambda: page.preparer(sombre)
     webview.start(icon=str(Path(__file__).with_name("icone.ico")))
     appeler(infos, "POST", "/api/fenetre-fermee")
 
