@@ -2,6 +2,17 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## 0.4.0 — 30 décembre 2026
+
+- L'installateur mesure l'ordinateur (mémoire, processeur, disque, court essai de vitesse) et propose le modèle d'IA adapté, coché d'avance. Les autres restent possibles, avec un avertissement clair. Ceux que l'ordinateur ne peut pas faire tourner sont grisés, avec la raison. « Continuer sans IA » est toujours possible.
+- La même liste se trouve dans Réglages > IA locale, pour changer de modèle plus tard ou le supprimer.
+- Le modèle choisi est téléchargé en arrière-plan à l'ouverture de Tiroir. Le téléchargement reprend où il en était après une coupure, et le fichier reçu est contrôlé. Un modèle placé à côté du fichier d'installation est utilisé sans Internet.
+- Les modèles proposés ont été comparés sur le vrai travail de Tiroir (`scripts/evaluer_ia.py`).
+- Correction : les questions contenant « combien », « quelle somme » ou « dois-je » ne cherchaient que dans les factures. La réponse est maintenant trouvée aussi dans un bail, un contrat ou une lettre.
+- Correction : les petits modèles d'IA perdaient les centimes des montants.
+- Correction : une réponse de l'IA qui tourne en boucle est coupée.
+- L'IA utilise plus de cœurs pour répondre plus vite, et toujours en priorité basse.
+
 ## 0.3.0 — 30 décembre 2026
 
 - L'assistant garde en mémoire tous les textes lus, découpés en passages. Il les retrouve par leurs mots et par leur sens, même sans modèle d'IA, et l'IA ne lit plus que les passages utiles.

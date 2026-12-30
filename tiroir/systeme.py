@@ -74,6 +74,11 @@ def coeurs_conseilles() -> int:
     return max(1, min(4, (psutil.cpu_count(logical=False) or 2) // 2))
 
 
+def coeurs_ia() -> int:
+    """Une réponse est attendue : l'IA prend tous les cœurs physiques sauf un, 6 au plus, en priorité basse."""
+    return max(1, min(6, (psutil.cpu_count(logical=False) or 2) - 1))
+
+
 def memoire() -> dict:
     m = psutil.virtual_memory()
     return {"totale": m.total, "libre": m.available}

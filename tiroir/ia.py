@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -17,7 +18,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import systeme
+from . import regles, systeme
 
 CONTEXTE = 4096
 Go = 1024**3
@@ -307,10 +308,10 @@ CONSIGNES = {
     "numero": "numero : numéro du document, ou du contrat ou dossier pour une lettre.",
     "objet": "objet : sujet du document en quelques mots.",
     "date_echeance": "date_echeance : date limite de paiement, recopiée exactement.",
-    "total_ht": "total_ht : total hors taxes.",
-    "tva": "tva : montant total de la TVA, pas le taux.",
-    "total_ttc": "total_ttc : total toutes taxes comprises, avant déduction d'un acompte.",
-    "net_a_payer": "net_a_payer : somme restant à payer.",
+    "total_ht": "total_ht : total hors taxes, recopié avec ses centimes.",
+    "tva": "tva : montant total de la TVA, pas le taux, recopié avec ses centimes.",
+    "total_ttc": "total_ttc : total toutes taxes comprises, avant déduction d'un acompte, recopié avec ses centimes.",
+    "net_a_payer": "net_a_payer : somme restant à payer, recopiée avec ses centimes.",
 }
 NOMBRES = ("total_ht", "tva", "total_ttc", "net_a_payer")
 
@@ -321,7 +322,7 @@ def schema(champs: list[str]) -> dict:
         if c == "type":
             props[c] = {"type": "string", "enum": ["courrier", "devis", "facture", "avoir", "autre"]}
         else:
-            props[c] = {"type": ["number" if c in NOMBRES else "string", "null"]}
+            props[c] = {"type": ["string", "null"]}  # un petit modèle recopie bien « 704,56 € », mais écrit 704 si on lui demande un nombre
     return {"type": "object", "properties": props, "required": champs, "additionalProperties": False}
 
 
@@ -344,4 +345,12 @@ def extraire(ia: Ia, texte: str, champs: list[str], mes_noms: list[str]) -> dict
         res = json.loads(brut)
     except ValueError as e:
         raise IaIndisponible("L'IA a donné une réponse illisible.") from e
-    return {c: res.get(c) for c in champs}
+    res = {c: res.get(c) for c in champs}
+    for c in NOMBRES:
+        if c in res:
+            res[c] = regles.lire_montant(res[c])
+    if res.get("emetteur"):  # parfois suivi de toute l'adresse
+        res["emetteur"] = str(res["emetteur"]).strip().split("\n")[0]
+    if res.get("numero"):  # « Facture n° F2603 »
+        res["numero"] = re.sub(r"^.{0,25}?\bn\s?(?:[°º]|o\b)\.?\s*:?\s*", "", str(res["numero"]), flags=re.IGNORECASE)
+    return res

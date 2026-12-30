@@ -21,10 +21,10 @@ def dossier_donnees() -> Path:
     return Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "Tiroir"
 
 
-def appeler(infos: dict, methode: str, chemin: str) -> dict | None:
+def appeler(infos: dict, methode: str, chemin: str, corps: dict | None = None, delai: float = 3) -> dict | None:
     try:
-        c = http.client.HTTPConnection("127.0.0.1", infos["port"], timeout=3)
-        c.request(methode, chemin, headers={"X-Tiroir-Cle": infos["cle"], "X-Tiroir": "1"})
+        c = http.client.HTTPConnection("127.0.0.1", infos["port"], timeout=delai)
+        c.request(methode, chemin, json.dumps(corps) if corps is not None else None, headers={"X-Tiroir-Cle": infos["cle"], "X-Tiroir": "1"})
         r = c.getresponse()
         return json.load(r) if r.status == 200 else None
     except (OSError, ValueError, http.client.HTTPException):
@@ -198,6 +198,16 @@ def main() -> None:
         dialogue(*(reste + ["", ""])[:2])
     elif role == "quitter":
         quitter(dossier_donnees(), "--desinstaller" in reste)
+    elif role == "conseil-ia":  # l'installateur demande quel modèle convient, puis transmet le choix
+        from .catalogue import ecrire_conseil
+
+        ecrire_conseil(Path(reste[0]), dossier_donnees(), Path(reste[1]))
+    elif role == "choisir-ia":
+        from .catalogue import choisir
+
+        choisir(reste[0], dossier_donnees(), Path(reste[1]))
+        if infos := service_actif(dossier_donnees()):  # après une mise à jour, Tiroir tourne déjà
+            appeler(infos, "POST", "/api/ia/telecharger", {"id": reste[0]}, 60)
     elif role == "service":
         service(dossier_donnees())
     else:

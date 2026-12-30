@@ -200,6 +200,12 @@ def vectoriser(demande: dict) -> dict:
     return {"vecteurs": [base64.b64encode(x.tobytes()).decode() for x in v]}
 
 
+def etalon(demande: dict) -> dict:
+    from .catalogue import mesurer
+
+    return {"pc": mesurer(Path(demande["etalon"]), demande["coeurs"])}
+
+
 def comparer(demande: dict) -> dict:
     v = vecteurs(demande).calculer([demande["comparer"], *demande["textes"]])
     return {"notes": [round(float(x), 4) for x in v[1:] @ v[0]]}
@@ -239,7 +245,7 @@ def main() -> None:
         demande = json.loads(ligne)
         debut = time.perf_counter()
         try:
-            action = next((f for c, f in (("vecteurs", vectoriser), ("chercher", chercher), ("comparer", comparer)) if c in demande), traiter)
+            action = next((f for c, f in (("vecteurs", vectoriser), ("chercher", chercher), ("comparer", comparer), ("etalon", etalon)) if c in demande), traiter)
             reponse = {"ok": True, **action(demande)}
         except Exception as e:  # le service affiche l'erreur sur le document concerné
             reponse = {"ok": False, "erreur": f"{type(e).__name__}: {e}"[:300]}

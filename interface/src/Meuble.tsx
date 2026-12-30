@@ -52,11 +52,11 @@ const ETATS_IA = {
 
 function TemoinIa() {
   const { etat, avertir, tenter, relire } = useTiroir()
-  const { ia } = etat
+  const { ia, telechargement: t } = etat
   const connectee = ia.etat !== 'deconnectee' && ia.etat !== 'absente'
   // cherche un modèle à l'ouverture, au cas où il vient d'être installé
   useEffect(() => {
-    if (ia.etat === 'absente') void envoyer('/api/ia/connecter', {}).then(relire, () => {})
+    if (ia.etat === 'absente' && !t) void envoyer('/api/ia/connecter', {}).then(relire, () => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const basculer = async (v: boolean) => {
     if (v) {
@@ -75,6 +75,7 @@ function TemoinIa() {
       <a href="#/reglages/ia">
         <strong>IA locale</strong>
         <small>{ETATS_IA[ia.etat]}{ia.etat === 'prete' && ia.memoire > 0 && `, ${taille(ia.memoire)}`}</small>
+        {t && <small>{t.erreur ? 'Modèle à reprendre' : `Téléchargement, ${Math.floor((t.fait / t.total) * 100)} %`}</small>}
         {connectee && <small className="modele" title={ia.modele}>{ia.modele.replace(/\.gguf$/, '')}</small>}
       </a>
       <Interrupteur nom="IA locale" actif={connectee} changer={basculer} />

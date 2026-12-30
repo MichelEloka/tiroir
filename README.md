@@ -7,16 +7,21 @@ Application Windows qui lit les courriers scannés, devis et factures, leur donn
 ## Installer
 
 1. Télécharger `Tiroir-Installation-….exe` depuis les [versions](../../releases/latest).
-2. Double-cliquer dessus. Ni Internet, ni Python, ni mot de passe administrateur ne sont nécessaires.
+2. Double-cliquer dessus. Ni Python ni mot de passe administrateur ne sont nécessaires.
+3. Choisir un modèle d'IA, ou continuer sans IA. L'installateur mesure l'ordinateur, coche le modèle adapté, avertit pour les autres et grise ceux qui ne peuvent pas fonctionner.
 
-| | Minimum, sans IA | Avec un petit modèle d'IA (1,3 Go environ) |
+![Choix du modèle d'IA dans l'installateur](docs/installation-ia.png)
+
+Internet ne sert qu'à télécharger le modèle choisi, une seule fois, à la première ouverture de Tiroir. Pour s'en passer, placer le fichier `.gguf` à côté du fichier d'installation, par exemple sur une clé USB.
+
+| | Minimum, sans IA | Avec l'IA locale |
 |---|---|---|
 | Windows | 10 ou 11, 64 bits | 10 ou 11, 64 bits |
 | Processeur | 2 cœurs, avec SSE4.2 (Intel depuis 2009 environ, AMD depuis 2011 environ) | 4 cœurs |
 | Mémoire | 4 Go | 8 Go |
-| Disque | 1 Go, plus les copies rangées | 3 Go, plus les copies rangées |
+| Disque | 1 Go, plus les copies rangées | 4 Go, plus les copies rangées |
 
-Ni carte graphique ni Internet. Mesure sur un PC récent limité à 2 cœurs : 3,6 s pour un scan, 0,5 s pour un PDF, 650 Mo de mémoire au plus fort, fenêtre comprise. La colonne « avec IA » est calculée, pas encore mesurée.
+Aucune carte graphique n'est nécessaire. Mesure sans IA, sur un PC récent limité à 2 cœurs : 3,6 s pour un scan, 0,5 s pour un PDF, 650 Mo de mémoire au plus fort, fenêtre comprise.
 
 Le fichier n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Dans ce cas, choisir « Informations complémentaires », puis « Exécuter quand même ».
 
@@ -26,13 +31,28 @@ Le fichier n'est pas encore signé : Windows peut afficher « Windows a protég�
 
 ## IA locale (facultative)
 
-Tiroir lit et range les documents courants sans IA. Une IA sert aux documents inhabituels et aux questions libres de l'assistant. Il n'y a rien à régler : Tiroir cherche les modèles présents, retient le plus capable que l'ordinateur fait tourner sans peine et s'y connecte. Le modèle n'occupe la mémoire que lorsqu'il travaille.
+Tiroir lit et range les documents courants sans IA. Une IA sert aux documents inhabituels et aux questions libres de l'assistant. Le modèle n'occupe la mémoire que lorsqu'il travaille.
 
-Le moteur (llama.cpp) est livré. Le modèle vient de l'une de ces sources :
+Modèles proposés à l'installation, puis dans Réglages > IA locale :
 
-- le fichier d'installation, s'il a été fabriqué avec un modèle ;
+| Modèle | Mémoire utilisée | Réponse complète | Bonnes réponses (sur 49) | Champs lus correctement (sur 194) |
+|---|---|---|---|---|
+| Minimal, Qwen3.5 0.8B | 1,3 Go | 15 s | 31, il invente parfois | 160 |
+| Léger, Qwen3.5 2B | 1,8 Go | 13 s | 37, il invente parfois | 183 |
+| Équilibré, Ministral 3 3B | 2,8 Go | 29 s | 46 | 184 |
+| Rapide, Gemma 4 E2B | 3,7 Go | 11 s | 43 | 185 |
+
+Tous sont sous licence Apache 2.0. Durées mesurées sur 4 cœurs lents d'un PC récent, dont 3 utilisés, sans carte graphique, chargement compris. Les 49 questions portent sur des documents fictifs : 35 dont la réponse est dans les documents ou dans une note, et 14 sans réponse, où le modèle doit avouer qu'il ne sait pas. Les réponses à ces 14 questions ont été relues à la main. Un écart de deux ou trois points n'est pas significatif : dans ce cas, le plus rapide est conseillé. Les champs sont lus sur 27 documents d'exemple, sans l'aide des règles de Tiroir.
+
+Pour les refaire : `scripts/evaluer_ia.py`. Tiroir déduit la durée sur un autre ordinateur d'un court calcul d'essai. C'est une estimation : elle n'a pas encore été comparée à des mesures sur d'autres ordinateurs.
+
+Autres sources possibles :
+
 - un fichier `.gguf` copié dans le dossier des modèles (Réglages > IA locale > Dossier des modèles) ;
-- Ollama, s'il est déjà installé.
+- Ollama, s'il est déjà installé ;
+- un fichier d'installation fabriqué avec un modèle.
+
+Sans choix de l'utilisateur, Tiroir se connecte au plus capable des modèles présents que l'ordinateur fait tourner sans peine.
 
 ## Assistant
 
@@ -86,6 +106,7 @@ Avec Python 3.14 et Node.js : lancer `Installer-dev.cmd`, puis `Tiroir.cmd` pour
 .venv\Scripts\python scripts\evaluer.py            # qualité de lecture
 .venv\Scripts\python scripts\evaluer_recherche.py  # qualité de l'assistant
 .venv\Scripts\python scripts\evaluer.py exemples\pieges --ia ollama:MODELE
+.venv\Scripts\python scripts\evaluer_ia.py qualite MODELE.gguf   # comparer des modèles d'IA
 
 cd interface
 npm install

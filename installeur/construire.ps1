@@ -2,7 +2,8 @@
 #   Le numéro de version se change dans tiroir\__init__.py.
 #   -Modele fichier.gguf : livre l'IA avec l'application (moins de 1,8 Go, limite de NSIS). Tiroir s'y connecte seul.
 #   -SansInterface : ne recompile pas l'interface React
-param([string]$Modele, [switch]$SansInterface, [string]$Version)
+#   -SansInstallateur : s'arrête au programme, suffisant pour tests\test_installeur.py
+param([string]$Modele, [switch]$SansInterface, [switch]$SansInstallateur, [string]$Version)
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $ici = $PSScriptRoot; $racine = Split-Path $ici
@@ -37,6 +38,7 @@ Copy-Item "$racine\vecteurs" "$source\vecteurs" -Recurse
 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll' | ForEach-Object { Copy-Item "$source\_internal\$_" "$source\moteur\$_" }
 & $python "$ici\licences.py" "$source\LICENCES.txt"; Test-Etape 'licences'
 & $python "$ici\verifier_dll.py" "$source\_internal" "$source\moteur"; Test-Etape 'il manque des bibliothèques'
+if ($SansInstallateur) { "Programme : $source"; return }
 '4/4 Installateur'
 $options = @(); $suffixe = ''
 if ($Modele) {
