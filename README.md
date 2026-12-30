@@ -136,7 +136,13 @@ npm run build                                      # compile vers tiroir\web
 
 ## Modifier et publier
 
-La branche `main` est protégée : on n'y écrit pas directement. Chaque changement passe par une branche et une demande de fusion (pull request), acceptée seulement si les trois contrôles de `.github/workflows/tests.yml` réussissent :
+| Branche | Rôle | Règles |
+|---|---|---|
+| `develop` | Développement de tous les jours | Les contrôles tournent à chaque envoi. Elle ne peut être ni effacée ni réécrite |
+| `main` | Prête pour la production | Pas d'écriture directe : seulement une demande de fusion (pull request) dont les trois contrôles réussissent |
+| étiquette `vX.Y.Z` | Version pour les utilisateurs | Prise sur `main`, puis publiée à la main |
+
+Les contrôles sont dans `.github/workflows/tests.yml` :
 
 | Contrôle | Contenu |
 |---|---|
@@ -145,18 +151,20 @@ La branche `main` est protégée : on n'y écrit pas directement. Chaque changem
 | `installateur` | Vraie installation, mise à jour manuelle puis automatique, retour à l'ancienne version, désinstallation |
 
 ```powershell
-git switch -c ma-correction
+git switch develop
 # modifier, essayer, enregistrer
-git push -u origin ma-correction
-gh pr create --fill
-gh pr merge --rebase --auto --delete-branch   # fusionne dès que les contrôles réussissent
+git push                                          # les contrôles tournent sur GitHub
+
+# quand c'est prêt pour la production
+gh pr create --base main --head develop --fill
+gh pr merge develop --merge --auto                # fusionne dès que les contrôles réussissent
 ```
 
 Pour publier une version :
 
 1. Changer le numéro dans `tiroir/__init__.py` et compléter `CHANGELOG.md`, dans des mots que l'utilisateur comprend : Tiroir les lui affiche. Correction seule : 0.4.0 devient 0.4.1. Nouvelle fonction : 0.5.0.
 2. Si les tables de `tiroir/base.py` changent, ajouter la conversion dans `EVOLUTIONS`. Une sauvegarde de la base est faite avant chaque conversion.
-3. Fusionner dans `main`, puis `git switch main`, `git pull`, `git tag vX.Y.Z` et `git push origin vX.Y.Z`.
+3. Fusionner `develop` dans `main`, puis `git fetch`, `git tag vX.Y.Z origin/main` et `git push origin vX.Y.Z`.
 4. GitHub refait les contrôles, fabrique l'installateur et prépare un brouillon dans les [versions](../../releases). L'essayer.
 5. Publier le brouillon. **À partir de là, Tiroir le propose à tous les utilisateurs** à partir de la 0.4.0.
 

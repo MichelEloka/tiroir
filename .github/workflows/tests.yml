@@ -1,10 +1,10 @@
-# Obligatoire avant toute fusion dans main, et avant toute publication.
+# À chaque envoi sur develop. Obligatoire avant toute fusion dans main, et avant toute publication.
 name: Tests
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_call:
   workflow_dispatch:
 
