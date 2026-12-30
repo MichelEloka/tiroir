@@ -123,6 +123,7 @@ def test_parcours_complet_dans_le_navigateur():
 
         # consulter les documents classés
         page.get_by_role("link", name="Documents").click()
+        page.get_by_role("heading", name="Documents", exact=True).wait_for()  # la fiche quittée a aussi un champ « Expéditeur »
         page.get_by_label("Expéditeur").select_option("Camille Exemple")
         page.get_by_text("1 document", exact=False).first.wait_for()
         page.get_by_role("button", name="Tout afficher").click()
