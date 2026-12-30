@@ -1,5 +1,5 @@
 import { FileText, Mail, MessageCircle, PenLine, Receipt, StickyNote, Undo2, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { aller } from './contexte'
 import { dateCourte, euros, moment, nomFichier, STATUTS, TYPES } from './format'
 import type { Conversation, Doc, Extrait, Souvenir, Statut, TypeDoc } from './types'
@@ -113,6 +113,27 @@ export function Vide({ titre, children }: { titre: string; children?: ReactNode 
       <h3>{titre}</h3>
       {children}
     </div>
+  )
+}
+
+/** Fenêtre par-dessus la page. Échap fait la même chose que « fermer », s'il existe. */
+export function Dialogue({ titre, fermer, actions, children }: { titre: string; fermer?: () => void; actions?: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const nom = useId()
+  useEffect(() => {
+    const d = ref.current!
+    if (!d.open) d.showModal()
+    d.querySelector<HTMLElement>('.bouton.principal')?.focus()
+  }, [])
+  return (
+    <dialog ref={ref} className="dialogue" aria-labelledby={nom} onCancel={(e) => {
+      e.preventDefault()
+      fermer?.()
+    }}>
+      <h2 id={nom}>{titre}</h2>
+      {children}
+      {actions && <div className="rangee">{actions}</div>}
+    </dialog>
   )
 }
 

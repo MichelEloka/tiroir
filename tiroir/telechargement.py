@@ -1,6 +1,6 @@
-"""Téléchargement d'un modèle d'IA, seulement si l'utilisateur l'a choisi. C'est la seule chose que Tiroir va chercher sur Internet.
+"""Ce que Tiroir va chercher sur Internet : un modèle d'IA ou une mise à jour, seulement si l'utilisateur l'a demandé.
 
-Aucun document ni aucune information n'est envoyé. Le fichier est repris là où il s'est arrêté, puis son empreinte est contrôlée.
+Aucun document ni aucune information n'est envoyé. Un fichier est repris là où il s'est arrêté, puis son empreinte est contrôlée.
 """
 
 from __future__ import annotations
@@ -19,19 +19,84 @@ from .catalogue import PAR_ID
 
 ADRESSE = os.environ.get("TIROIR_MODELES", "https://huggingface.co")  # l'empreinte est contrôlée, quelle que soit l'adresse
 MORCEAU = 1 << 20
+AGENT = {"User-Agent": "Tiroir"}
 
 
 class Refuse(Exception):
     """Message affichable tel quel."""
 
 
-class Telechargement:
-    def __init__(self, dossier: Path, prevenir, fini):
-        self.dossier, self.prevenir, self.fini = dossier / "modeles", prevenir, fini
-        self.note = self.dossier / "a-telecharger.txt"  # choix fait dans l'installateur, ou téléchargement coupé par un arrêt
+class Reception:
+    """Reçoit un fichier dans un dossier. Un seul à la fois, et jamais mis en place avant d'être contrôlé."""
+
+    def __init__(self, dossier: Path, prevenir):
+        self.dossier, self.prevenir = dossier, prevenir
         self.verrou, self.stop = threading.Lock(), threading.Event()
-        self.modele: dict | None = None
         self.fait, self.erreur = 0, ""
+
+    def obtenir(self, adresse: str, nom: str, taille: int, sha256: str, stop: threading.Event) -> bool:
+        """Vrai si le fichier est là. Sinon, l'erreur est dans « erreur », ou l'utilisateur a arrêté."""
+        cible, partiel = self.dossier / nom, self.dossier / f"{nom}.partiel"
+        try:
+            if not cible.is_file():
+                self._recevoir(adresse, partiel, taille, sha256, stop)
+                if stop.is_set():
+                    return False
+                partiel.replace(cible)
+            return True
+        except Refuse as e:
+            self.erreur = str(e)
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError):
+            self.erreur = "Le téléchargement s'est interrompu. Vérifiez la connexion à Internet, puis réessayez : il reprendra où il en était."
+        except OSError as e:
+            self.erreur = f"Le fichier n'a pas pu être enregistré ({e.strerror or type(e).__name__})."
+        return False
+
+    def _recevoir(self, adresse: str, partiel: Path, taille: int, sha256: str, stop: threading.Event) -> None:
+        empreinte, self.fait = hashlib.sha256(), 0
+        if partiel.exists():
+            if partiel.stat().st_size > taille:
+                partiel.unlink()
+            else:
+                with open(partiel, "rb") as f:
+                    while bloc := f.read(MORCEAU):
+                        empreinte.update(bloc)
+                        self.fait += len(bloc)
+        if shutil.disk_usage(self.dossier).free < taille - self.fait + 500_000_000:
+            raise Refuse(f"Il manque de la place sur le disque : il faut {(taille + 500_000_000) / (1 << 30):.1f} Go libres.".replace(".", ",", 1))
+        if self.fait < taille:
+            entetes = AGENT | ({"Range": f"bytes={self.fait}-"} if self.fait else {})
+            dernier = 0.0
+            with urllib.request.urlopen(urllib.request.Request(adresse, headers=entetes), timeout=30) as r, open(partiel, "ab") as f:
+                if self.fait and r.status != 206:  # le serveur renvoie tout depuis le début
+                    f.truncate(0)
+                    empreinte, self.fait = hashlib.sha256(), 0
+                while bloc := r.read(MORCEAU):
+                    if stop.is_set():
+                        return
+                    f.write(bloc)
+                    empreinte.update(bloc)
+                    self.fait += len(bloc)
+                    if self.fait > taille:
+                        break
+                    if time.time() - dernier > 1:
+                        dernier = time.time()
+                        self.prevenir()
+        if self.fait < taille:
+            raise ConnectionError
+        if empreinte.hexdigest() != sha256:
+            partiel.unlink(missing_ok=True)
+            raise Refuse("Le fichier reçu n'est pas celui attendu : il a été effacé. Réessayez plus tard.")
+
+
+class Telechargement(Reception):
+    """Le modèle d'IA choisi par l'utilisateur."""
+
+    def __init__(self, dossier: Path, prevenir, fini):
+        super().__init__(dossier / "modeles", prevenir)
+        self.fini = fini
+        self.note = self.dossier / "a-telecharger.txt"  # choix fait dans l'installateur, ou téléchargement coupé par un arrêt
+        self.modele: dict | None = None
 
     def etat(self) -> dict | None:
         m = self.modele
@@ -74,58 +139,11 @@ class Telechargement:
         with self.verrou:
             if stop.is_set():
                 return
-            cible, partiel = self.dossier / m["fichier"], self.dossier / f"{m['fichier']}.partiel"
-            try:
-                if not cible.is_file():
-                    self._recevoir(m, partiel, stop)
-                    if stop.is_set():
-                        return
-                    partiel.replace(cible)
+            if self.obtenir(f"{ADRESSE}/{m['depot']}/resolve/{m['revision']}/{m['fichier']}", m["fichier"], m["taille"], m["sha256"], stop):
                 self.note.unlink(missing_ok=True)
                 self.modele = None
-            except Refuse as e:
-                self.erreur = str(e)
-            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError):
-                self.erreur = "Le téléchargement s'est interrompu. Vérifiez la connexion à Internet, puis réessayez : il reprendra où il en était."
-            except OSError as e:
-                self.erreur = f"Le modèle n'a pas pu être enregistré ({e.strerror or type(e).__name__})."
+            elif stop.is_set():
+                return
         if not self.erreur:
             self.fini(m)
         self.prevenir()
-
-    def _recevoir(self, m: dict, partiel: Path, stop: threading.Event) -> None:
-        empreinte, self.fait = hashlib.sha256(), 0
-        if partiel.exists():
-            if partiel.stat().st_size > m["taille"]:
-                partiel.unlink()
-            else:
-                with open(partiel, "rb") as f:
-                    while bloc := f.read(MORCEAU):
-                        empreinte.update(bloc)
-                        self.fait += len(bloc)
-        if shutil.disk_usage(self.dossier).free < m["taille"] - self.fait + 500_000_000:
-            raise Refuse(f"Il manque de la place sur le disque : ce modèle demande {m['taille'] / (1 << 30):.1f} Go.".replace(".", ",", 1))
-        if self.fait < m["taille"]:
-            adresse = f"{ADRESSE}/{m['depot']}/resolve/{m['revision']}/{m['fichier']}"
-            entetes = {"User-Agent": "Tiroir", **({"Range": f"bytes={self.fait}-"} if self.fait else {})}
-            dernier = 0.0
-            with urllib.request.urlopen(urllib.request.Request(adresse, headers=entetes), timeout=30) as r, open(partiel, "ab") as f:
-                if self.fait and r.status != 206:  # le serveur renvoie tout depuis le début
-                    f.truncate(0)
-                    empreinte, self.fait = hashlib.sha256(), 0
-                while bloc := r.read(MORCEAU):
-                    if stop.is_set():
-                        return
-                    f.write(bloc)
-                    empreinte.update(bloc)
-                    self.fait += len(bloc)
-                    if self.fait > m["taille"]:
-                        break
-                    if time.time() - dernier > 1:
-                        dernier = time.time()
-                        self.prevenir()
-        if self.fait < m["taille"]:
-            raise ConnectionError
-        if empreinte.hexdigest() != m["sha256"]:
-            partiel.unlink(missing_ok=True)
-            raise Refuse("Le fichier reçu ne correspond pas au modèle attendu : il a été effacé. Réessayez plus tard.")

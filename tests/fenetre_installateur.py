@@ -79,6 +79,27 @@ def _attendre(condition, delai: float, quoi: str):
     return res
 
 
+def refuser_message(pid: int, texte: str, photo=None) -> None:
+    """Attend un message de l'installateur, puis répond « Annuler »."""
+    def message():
+        for h in _visibles(lambda f: u.EnumWindows(f, 0)):
+            n = w.DWORD()
+            u.GetWindowThreadProcessId(P(h), ctypes.byref(n))
+            if n.value == pid and any(texte in _texte(x) for x in _enfants(h)):
+                return h
+
+    h = _attendre(message, 90, f"le message « {texte} » n'est jamais apparu")
+    if photo:
+        _photo(h, photo)
+    u.PostMessageW(P(h), WM_COMMAND, 2, 0)
+
+
+def photo_fenetre(pid: int, fichier) -> bool:
+    if h := _fenetre(pid):
+        _photo(h, fichier)
+    return bool(h)
+
+
 def derouler(exe, dossier, env: dict, choix: int | None = None, valider: bool = False, photo=None) -> tuple[list[dict], str]:
     """Renvoie les lignes de la page (texte, cochée, grisée) et l'avertissement affiché. `choix` : numéro de la ligne à cocher."""
     u.SetProcessDpiAwarenessContext(P(-4))

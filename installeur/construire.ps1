@@ -3,7 +3,8 @@
 #   -Modele fichier.gguf : livre l'IA avec l'application (moins de 1,8 Go, limite de NSIS). Tiroir s'y connecte seul.
 #   -SansInterface : ne recompile pas l'interface React
 #   -SansInstallateur : s'arrête au programme, suffisant pour tests\test_installeur.py
-param([string]$Modele, [switch]$SansInterface, [switch]$SansInstallateur, [string]$Version)
+#   -Essai 0.0.1 : fabrique aussi une fausse version précédente (construction\essai), pour essayer la mise à jour automatique
+param([string]$Modele, [switch]$SansInterface, [switch]$SansInstallateur, [string]$Essai, [string]$Version)
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $ici = $PSScriptRoot; $racine = Split-Path $ici
@@ -31,6 +32,11 @@ if (-not $SansInterface) {
 }
 '2/4 Programme'
 & $python -m PyInstaller --noconfirm --log-level ERROR --workpath "$travail\pyinstaller" --distpath $travail "$ici\tiroir.spec"; Test-Etape 'PyInstaller'
+if ($Essai) {
+  $env:TIROIR_VERSION_ESSAI = $Essai
+  try { & $python -m PyInstaller --noconfirm --log-level ERROR --workpath "$travail\pyinstaller-essai" --distpath "$travail\essai" "$ici\tiroir.spec"; Test-Etape 'PyInstaller, version d''essai' }
+  finally { Remove-Item Env:TIROIR_VERSION_ESSAI }
+}
 '3/4 Moteur, recherche, licences et contrôle'
 Copy-Item "$racine\moteur" "$source\moteur" -Recurse
 Copy-Item "$racine\vecteurs" "$source\vecteurs" -Recurse

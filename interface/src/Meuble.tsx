@@ -1,4 +1,4 @@
-import { BarChart3, FolderOpen, House, MessageCircle, SearchCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { BarChart3, Download, FolderOpen, House, MessageCircle, SearchCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { envoyer } from './api'
 import { Interrupteur } from './composants'
@@ -36,8 +36,23 @@ export function Meuble({ page }: { page: string }) {
           </a>
         ))}
       </nav>
-      <TemoinIa />
+      <div className="meuble-bas">
+        <TemoinMaj />
+        <TemoinIa />
+      </div>
     </aside>
+  )
+}
+
+/** Rappel discret d'une mise à jour repoussée ou en cours de téléchargement. */
+function TemoinMaj() {
+  const { maj } = useTiroir().etat
+  if (!maj.version) return null
+  return (
+    <a className="temoin-maj" href="#/reglages/ordinateur">
+      <Download size={16} aria-hidden />
+      {maj.phase === 'telechargement' ? `Mise à jour, ${Math.floor((maj.fait / maj.taille) * 100)} %` : `Mise à jour ${maj.version} disponible`}
+    </a>
   )
 }
 

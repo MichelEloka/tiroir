@@ -17,6 +17,7 @@ from pathlib import Path
 from . import catalogue, facturx, ia as mod_ia, nommage, regles, systeme
 from .base import Base, maintenant
 from .lecture import Lecteur
+from .maj import MiseAJour
 from .passages import Passages
 from .telechargement import Telechargement
 
@@ -36,7 +37,7 @@ class Tiroir:
 
     def __init__(self, dossier: Path):
         self.dossier = dossier
-        for d in ("apercus", "imports", "modeles", "moteur"):
+        for d in ("apercus", "imports", "modeles", "moteur", "mises-a-jour"):
             (dossier / d).mkdir(parents=True, exist_ok=True)
         self.base = Base(dossier / "tiroir.db")
         self.base.ecrire("UPDATE documents SET statut='attente' WHERE statut='lecture'")
@@ -53,6 +54,7 @@ class Tiroir:
             self.base, lambda d, delai: self.lecteur.demander(d, delai, patience=-1 if "vecteurs" in d else 8), self.coeurs, systeme.racine() / "vecteurs",
         )
         self.telechargement = Telechargement(dossier, self.prevenir, self._modele_recu)
+        self.maj = MiseAJour(dossier, self.base, self.prevenir)
         self.pc: dict | None = None  # mesuré une fois, à la première ouverture de la liste des modèles
         self.passage_force = False
         self.prochain: datetime | None = None
@@ -77,12 +79,14 @@ class Tiroir:
         return {"pc": catalogue.decrire(self.pc), "modeles": catalogue.conseiller(self.pc, presents)}
 
     def demarrer(self) -> None:
+        self.maj.demarrer()
         self.telechargement.reprendre()
         threading.Thread(target=self._boucle, name="tiroir", daemon=True).start()
 
     def arreter(self) -> None:
         self.fin.set()
         self.telechargement.arreter()
+        self.maj.arreter()
         self.reveil.set()
         self.prevenir()
         self.lecteur.arreter()

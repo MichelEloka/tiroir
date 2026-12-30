@@ -10,6 +10,13 @@ RACINE = Path(SPECPATH).parent
 sys.path.insert(0, str(RACINE))
 from tiroir import __version__  # noqa: E402
 
+crochets = []
+if essai := os.environ.get("TIROIR_VERSION_ESSAI"):  # construire.ps1 -Essai : la même application sous un autre numéro
+    __version__ = essai
+    crochets = [str(Path(workpath) / "version_essai.py")]  # noqa: F821
+    Path(workpath).mkdir(parents=True, exist_ok=True)  # noqa: F821
+    Path(crochets[0]).write_text(f'import tiroir\ntiroir.__version__ = "{essai}"\n', "utf-8")
+
 nombres = tuple(int(x) for x in __version__.split(".")) + (0,)
 version = VSVersionInfo(
     ffi=FixedFileInfo(filevers=nombres, prodvers=nombres),
@@ -26,8 +33,9 @@ AUTRES_MOTEURS = ("torch", "paddle", "openvino", "mnn", "tensorrt")
 a = Analysis(
     [str(RACINE / "lancer.py")],
     pathex=[str(RACINE)],
-    datas=[(str(RACINE / "tiroir/web"), "tiroir/web"), (str(RACINE / "tiroir/icone.ico"), "tiroir"), *collect_data_files("rapidocr")],
+    datas=[(str(RACINE / "tiroir/web"), "tiroir/web"), (str(RACINE / "tiroir/icone.ico"), "tiroir"), (str(RACINE / "CHANGELOG.md"), "tiroir"), *collect_data_files("rapidocr")],
     hiddenimports=collect_submodules("rapidocr", filter=lambda n: not any(m in n for m in AUTRES_MOTEURS)),
+    runtime_hooks=crochets,
     excludes=["pytest", "playwright", "fpdf", "fontTools", "setuptools", "pip", "matplotlib", "IPython", "PyInstaller", "onnxruntime.quantization",
               "onnxruntime.transformers", "onnxruntime.tools", "onnx", "tokenizers", "huggingface_hub", "hf_xet"],
 )

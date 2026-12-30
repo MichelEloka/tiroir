@@ -1,12 +1,13 @@
-import { Cpu, FolderOpen, MemoryStick, Power, X } from 'lucide-react'
+import { Cpu, Download, FolderOpen, MemoryStick, Power, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, envoyer, lire, useLecture } from '../api'
 import { Bouton, Choix, Interrupteur, Page } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { taille, pluriel } from '../format'
+import { moment, taille, pluriel } from '../format'
+import { Avancement } from '../MiseAJour'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
-import type { Catalogue as CatalogueIa, ModeleIa, Reglages as R } from '../types'
+import type { Catalogue as CatalogueIa, Etat, ModeleIa, Reglages as R } from '../types'
 
 type Onglet = 'dossiers' | 'nom' | 'ia' | 'ordinateur'
 const ONGLETS: [Onglet, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
@@ -195,7 +196,35 @@ function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
   )
 }
 
-function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme'] }) => Promise<void> }) {
+function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => Promise<void> }) {
+  const { etat, relire, tenter, avertir } = useTiroir()
+  const { maj } = etat
+  const [cherche, setCherche] = useState(false)
+  const chercher = async () => {
+    setCherche(true)
+    await tenter(async () => {
+      if (!(await envoyer<Etat>('/api/maj/verifier')).maj.version) avertir('Tiroir est à jour.')
+    })
+    await relire()
+    setCherche(false)
+  }
+  return (
+    <section>
+      <h2><RefreshCw size={19} aria-hidden />Mises à jour</h2>
+      <p>Version {etat.version}. {maj.version ? <strong>La version {maj.version} est disponible.</strong> : maj.verifiee && `Tiroir est à jour. Dernière vérification le ${moment(maj.verifiee)}.`}</p>
+      {maj.phase === 'telechargement' ? <>
+        <Avancement />
+        <Bouton genre="discret" onClick={async () => { await tenter(() => envoyer('/api/maj/annuler')); await relire() }}>Annuler</Bouton>
+      </> : maj.version ? <Bouton genre="principal" icone={Download} disabled={cherche} onClick={chercher}>Voir la mise à jour</Bouton>
+        : <Bouton icone={RefreshCw} disabled={cherche} onClick={chercher}>{cherche ? 'Recherche…' : 'Chercher une mise à jour'}</Bouton>}
+      <div className="ligne-reglage"><span><strong>Vérifier à l’ouverture de Tiroir</strong><small>Tiroir lit la liste des versions sur GitHub. Il n’envoie rien sur vous ni sur vos documents, et n’installe rien sans votre accord.</small></span>
+        <Interrupteur nom="Vérifier à l’ouverture de Tiroir" actif={etat.reglages.maj.auto} changer={(auto) => changer({ maj: { auto } })} />
+      </div>
+    </section>
+  )
+}
+
+function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme']; maj?: { auto: boolean } }) => Promise<void> }) {
   const { etat, relire, tenter } = useTiroir()
   const { memoire: m, coeurs, reglages } = etat
   const [auto, setAuto] = useState<boolean | null>(null)
@@ -226,14 +255,14 @@ function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['th
       <label className="ligne-reglage"><span><strong>Démarrer avec Windows</strong><small>Nécessaire pour les passages automatiques. Seul le service démarre, sans fenêtre.</small></span>
         <Interrupteur nom="Démarrer avec Windows" actif={auto ?? false} disabled={auto === null} changer={(actif) => tenter(async () => setAuto((await envoyer<{ actif: boolean }>('/api/demarrage', { actif })).actif))} />
       </label>
+      <MisesAJour changer={changer} />
       <section>
         <h2>Apparence</h2>
         <Choix nom="Apparence" valeur={reglages.theme} changer={(theme) => changer({ theme })} options={[['auto', 'Comme Windows'], ['clair', 'Clair'], ['sombre', 'Sombre']]} />
       </section>
       <section className="fin">
         <Bouton icone={Power} onClick={() => tenter(async () => { await envoyer('/api/quitter'); document.body.classList.add('quitte') })}>Arrêter Tiroir</Bouton>
-        <p className="discret">Les passages automatiques s’arrêtent jusqu’à la prochaine ouverture. Version {etat.version}.</p>
-        <p className="discret">Pour mettre à jour Tiroir, ouvrez le nouveau fichier d’installation reçu. Vos réglages et vos documents sont conservés.</p>
+        <p className="discret">Les passages automatiques s’arrêtent jusqu’à la prochaine ouverture.</p>
       </section>
     </div>
   )
