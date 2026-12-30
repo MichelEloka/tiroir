@@ -59,7 +59,7 @@ def test_aller_retour_sur_un_autre_ordinateur(s, t, tmp_path):  # noqa: F811
     r, v = charger(s, f)
     lignes = {g["cle"]: g["detail"] for g in v["groupes"]}
     assert r.status == 200 and set(lignes) == {"nom", "regles", "categories", "messagerie", "mes_noms", "rythme", "assistant", "affichage"}
-    assert lignes["regles"] == "Sorties" and lignes["categories"] == "Bon de sortie" and lignes["rythme"] == "Chaque mercredi à 07:30, alerte 15 jours avant une échéance"
+    assert lignes["regles"] == "Sorties" and lignes["categories"] == "Bon de sortie" and lignes["rythme"] == "Chaque mercredi à 07:30, alerte à l'arrivée d'un devis ou d'une facture, 15 jours avant une échéance et si une source se déconnecte"
     assert "Fournisseur A - 15-12-2026 - compta.pdf" in lignes["nom"]
     assert t.base.reglages() == DEFAUTS and "bon-de-sortie" not in t.base.categories.toutes()  # lire ne change rien
     assert charger(s, f, list(lignes))[0].status == 200

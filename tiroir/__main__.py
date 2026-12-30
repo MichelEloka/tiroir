@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -168,14 +169,22 @@ class Page:
         if WINDOWS and self._fenetre and self._fenetre.native:
             assombrir_titre(self._fenetre.native.Handle.ToInt64(), bool(sombre))
 
+    def devant(self) -> None:
+        """Après un clic sur une alerte de Windows."""
+        from .systeme import WINDOWS, passer_devant
 
-def fenetre(d: Path) -> None:
+        if WINDOWS and self._fenetre and self._fenetre.native:
+            passer_devant(self._fenetre.native.Handle.ToInt64())
+
+
+def fenetre(d: Path, vers: str = "") -> None:
+    """`vers` : la page à montrer, quand la fenêtre s'ouvre depuis une alerte."""
     try:
         infos = demarrer_service(d)
     except DemarrageImpossible as e:
         afficher_erreur(str(e))
         return
-    adresse = f"http://127.0.0.1:{infos['port']}/?cle={infos['cle']}"
+    adresse = f"http://127.0.0.1:{infos['port']}/?cle={infos['cle']}" + (f"#{vers}" if re.fullmatch(r"/[a-z_/\d]*", vers) else "")
     from .systeme import webview2_present, windows_sombre
 
     try:
@@ -227,7 +236,7 @@ def main() -> None:
     elif role == "service":
         service(dossier_donnees())
     else:
-        fenetre(dossier_donnees())
+        fenetre(dossier_donnees(), next((a[7:] for a in reste if a.startswith("--vers=")), ""))
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ AUTRES_MOTEURS = ("torch", "paddle", "openvino", "mnn", "tensorrt")
 a = Analysis(
     [str(RACINE / "lancer.py")],
     pathex=[str(RACINE)],
-    datas=[(str(RACINE / "tiroir/web"), "tiroir/web"), (str(RACINE / "tiroir/icone.ico"), "tiroir"), (str(RACINE / "CHANGELOG.md"), "tiroir"), *collect_data_files("rapidocr")],
+    datas=[(str(RACINE / "tiroir/web"), "tiroir/web"), (str(RACINE / "tiroir/icone.ico"), "tiroir"), (str(RACINE / "tiroir/icone-point.ico"), "tiroir"), (str(RACINE / "CHANGELOG.md"), "tiroir"), *collect_data_files("rapidocr")],
     hiddenimports=collect_submodules("rapidocr", filter=lambda n: not any(m in n for m in AUTRES_MOTEURS)),
     runtime_hooks=crochets,
     excludes=["pytest", "playwright", "fpdf", "fontTools", "setuptools", "pip", "matplotlib", "IPython", "PyInstaller", "onnxruntime.quantization",

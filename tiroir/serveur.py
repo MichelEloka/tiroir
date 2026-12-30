@@ -23,6 +23,7 @@ from .traitement import Tiroir
 WEB = Path(__file__).with_name("web")
 MAX_IMPORT = 60 * 1024 * 1024
 BEAUCOUP = 100  # fichiers trouvés dans un dossier choisi à la main : au-delà, Tiroir demande confirmation
+DOSSIERS = {"entree", "sortie", "principale", "autres"}  # l'un peut en changer un autre : ils s'enregistrent ensemble
 SUIVIS = {"facture": ("a_payer", "payee"), "devis": ("en_attente", "accepte", "refuse")}
 CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 mimetypes.add_type("text/javascript", ".js")
@@ -69,6 +70,7 @@ def nuage(chemin: str) -> str:
 class Actions:
     def __init__(self, t: Tiroir, quitter):
         self.t, self.quitter_service = t, quitter
+        t.alertes.quitter = quitter
         self.ecriture = threading.Lock()  # un seul changement de réglages à la fois
 
     # ---- état général
@@ -90,20 +92,25 @@ class Actions:
             "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
             "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
             "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
-            "nuage": {"entree": nuage(r["entree"]), "sortie": nuage(r["sortie"]), "autres": [{x: nuage(a[x]) for x in ("entree", "sortie")} for a in r["autres"]]},
+            "nuage": {"entree": nuage(r["entree"]), "sortie": nuage(r["sortie"]), "principale": nuage(r["principale"]), "autres": [{x: nuage(a[x]) for x in ("entree", "sortie")} for a in r["autres"]]},
             "proposes": {"entree": str(maison / "À classer"), "sortie": str(maison / "Classés")},
             "echeances": tableau.echeances(b, r["alerte_jours"]) if r["pret"] else [],
+            "alertes": t.alertes.etat(), "veille": {"choix": r["veille"], "demarre": systeme.demarrage_auto()},
         }
 
     def evenements(self, req) -> Flux:
         def suite():
             vu = -1
-            while not self.t.fin.is_set():
-                with self.t.signal:
-                    change = self.t.signal.wait_for(lambda: self.t.version != vu, timeout=25)
-                    vu = self.t.version
-                yield f"data: {vu}\n\n" if change else ": \n\n"
-                time.sleep(0.2)  # regroupe les rafales
+            self.t.alertes.page(ouverte=True)
+            try:
+                while not self.t.fin.is_set():
+                    with self.t.signal:
+                        change = self.t.signal.wait_for(lambda: self.t.version != vu, timeout=25)
+                        vu = self.t.version
+                    yield f"data: {vu}\n\n" if change else ": \n\n"
+                    time.sleep(0.2)  # regroupe les rafales
+            finally:
+                self.t.alertes.page(ouverte=False)
 
         return Flux(suite())
 
@@ -207,6 +214,7 @@ class Actions:
             raise Refus(400, "Ce suivi ne convient pas à ce document.")
         self.t.base.changer(d["id"], suivi=v)
         self.t.base.noter(d["id"], f"Suivi : {tableur.SUIVIS[v].lower()}")
+        self.t.alertes.vues(d["id"])
         self.t.prevenir()
         return self.document(req, ident)
 
@@ -234,6 +242,7 @@ class Actions:
 
     def ouvrir(self, req, ident) -> dict:
         systeme.ouvrir(self._fichier(ident))
+        self.t.alertes.vues(int(ident))
         return {}
 
     def montrer(self, req, ident) -> dict:
@@ -413,6 +422,13 @@ class Actions:
         self.t.messagerie.relever()
         return self.etat(req)
 
+    def ouvrir_messagerie(self, req) -> dict:
+        try:
+            systeme.ouvrir_outlook()
+        except OSError:
+            raise Refus(404, "Windows n'a pas trouvé Outlook. Ouvrez-le vous-même.") from None
+        return {}
+
     # ---- pilotage
 
     def tableau(self, req) -> dict:
@@ -461,12 +477,16 @@ class Actions:
         corps = req.json()
         with self.ecriture:  # deux changements au même instant : le second part du premier
             nouveau = self._reglages_surs(corps, self.t.base.reglages())
-            self.t.base.regler(**{c: nouveau[c] for c in corps})
+            self.t.base.regler(**{c: nouveau[c] for c in {*corps, *(DOSSIERS if DOSSIERS & set(corps) else ())}})
+        if not nouveau["alertes"]["documents"]:
+            self.t.alertes.vues()
+        if corps.get("veille"):
+            systeme.demarrage_auto(corps["veille"] == "oui")
         self.t.recalculer()
         return self.etat(req)
 
     def _reglages_surs(self, corps: dict, r: dict) -> dict:
-        permis = {"entree", "sortie", "autres", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "affichage", "noms", "pret", "ia", "maj"}
+        permis = {*DOSSIERS, "frequence", "modele", "mes_noms", "coeurs", "alertes", "alerte_jours", "veille", "theme", "affichage", "noms", "pret", "ia", "maj"}
         if inconnus := set(corps) - permis:
             raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
         nouveau = {**r, **corps}
@@ -476,17 +496,25 @@ class Actions:
                 raise Refus(400, "Réglage inconnu.")
             nouveau["ia"]["resumes"] = nouveau["ia"]["resumes"] is True
             nouveau["ia"]["repos"] = max(15, min(int(nouveau["ia"]["repos"]), 1800))
+        if "alertes" in corps:
+            nouveau["alertes"] = {**r["alertes"], **{c: corps["alertes"][c] is True for c in ("documents", "echeances", "sources") if c in corps["alertes"]}}
         if "maj" in corps:
             nouveau["maj"] = {**r["maj"], "auto": corps["maj"].get("auto") is True}
-        if {"entree", "sortie", "autres"} & set(corps):
-            self._verifier_dossiers(nouveau, dossiers.couples(r))
+        if DOSSIERS & set(corps):
+            nouveau["principale"] = str(nouveau["principale"] or "").strip()
+            if set(corps) & DOSSIERS == {"principale"} and r["pret"]:  # les dossiers d'entrée qui partageaient l'ancienne la suivent
+                suivre = lambda s: nouveau["principale"] if s and Path(s) == dossiers.principale(r) else s  # noqa: E731
+                nouveau["sortie"], nouveau["autres"] = suivre(r["sortie"]), [{**x, "sortie": suivre(x["sortie"])} for x in r["autres"]]
+            elif not r["pret"] or not nouveau["principale"]:  # premier lancement : une seule sortie pour tout
+                nouveau["principale"] = nouveau["sortie"]
+            self._verifier_dossiers(nouveau, dossiers.couples(r), dossiers.principale(r))
         try:
             nouveau["frequence"], nouveau["modele"] = regles_nom.verifier_frequence(nouveau["frequence"]), regles_nom.verifier_modele(nouveau["modele"])
         except ValueError as e:
             raise Refus(400, str(e)) from None
-        for c, choix in (("theme", ("auto", "clair", "sombre")), ("affichage", ("liste", "serree", "dossiers")), ("noms", ("tiroir", "origine"))):
+        for c, choix in (("veille", ("", "oui", "non")), ("theme", ("auto", "clair", "sombre")), ("affichage", ("liste", "serree", "dossiers")), ("noms", ("tiroir", "origine"))):
             if nouveau[c] not in choix:
-                raise Refus(400, "Affichage inconnu.")
+                raise Refus(400, "Réglage inconnu.")
         nouveau["coeurs"] = max(0, min(int(nouveau["coeurs"]), systeme.psutil.cpu_count() or 1))
         nouveau["alerte_jours"] = max(1, min(int(nouveau["alerte_jours"]), 60))
         nouveau["mes_noms"] = [str(n).strip()[:80] for n in nouveau["mes_noms"] if str(n).strip()][:10]
@@ -531,14 +559,16 @@ class Actions:
         return None
 
     @staticmethod
-    def _verifier_dossiers(r: dict, connus: list[tuple[Path, Path]]) -> None:
+    def _verifier_dossiers(r: dict, connus: list[tuple[Path, Path]], principale: Path) -> None:
         """Chaque dossier d'entrée a sa sortie, et aucun ne se trouve dans une sortie : Tiroir reprendrait ses propres copies."""
         if not isinstance(r["autres"], list) or not all(isinstance(x, dict) for x in r["autres"]):
             raise Refus(400, "Choisissez les deux dossiers.")
         if len(r["autres"]) >= dossiers.MAXIMUM:
             raise Refus(400, f"Tiroir regarde {dossiers.MAXIMUM} dossiers d'entrée au plus.")
         r["autres"] = [{c: str(x.get(c) or "").strip() for c in ("entree", "sortie")} for x in r["autres"]]
-        vrais = []
+        vrais, p = [], Path(r["principale"])
+        if not p.is_absolute():
+            raise Refus(400, "Indiquez le chemin complet du dossier de sortie principal.")
         for x in (r, *r["autres"]):
             if not x["entree"] or not x["sortie"]:
                 raise Refus(400, "Choisissez les deux dossiers.")
@@ -554,11 +584,18 @@ class Actions:
                 if (e, s) not in connus:
                     raise Refus(400, f"Ce dossier est inaccessible ({y.strerror}).") from None
                 vrais.append((e, s))  # un disque débranché n'empêche pas de changer le reste
+        try:
+            if p != principale:
+                p.mkdir(parents=True, exist_ok=True)
+            p = p.resolve()
+        except OSError as y:
+            if p != principale:
+                raise Refus(400, f"Ce dossier est inaccessible ({y.strerror}).") from None
         for n, (e, _) in enumerate(vrais):
             if any(e == x for x, _ in vrais[:n]):
                 raise Refus(400, f"« {e} » est déjà un de vos dossiers d'entrée.")
-            if s := next((s for _, s in vrais if e.is_relative_to(s)), None):
-                raise Refus(400, "Le dossier d'entrée doit être en dehors du dossier de sortie." if len(vrais) == 1 else f"Le dossier d'entrée « {e} » doit être en dehors du dossier de sortie « {s} ».")
+            if s := next((s for s in (*(s for _, s in vrais), p) if e.is_relative_to(s)), None):
+                raise Refus(400, "Le dossier d'entrée doit être en dehors du dossier de sortie." if len(vrais) == 1 and s == vrais[0][1] else f"Le dossier d'entrée « {e} » doit être en dehors du dossier de sortie « {s} ».")
 
     def apercu_nom(self, req) -> dict:
         c, exemple = req.json(), partage.EXEMPLE
@@ -582,7 +619,7 @@ class Actions:
     def ouvrir_dossier(self, req) -> dict:
         c, r = req.json(), self.t.base.reglages()
         lieu, racines = c.get("lieu"), dossiers.sorties(r)
-        chemin = {"entree": r["entree"], "sortie": r["sortie"], "modeles": str(self.t.dossier / "modeles")}.get(lieu)
+        chemin = {"entree": r["entree"], "sortie": str(dossiers.principale(r)), "modeles": str(self.t.dossier / "modeles")}.get(lieu)
         if c.get("dossier") and lieu in ("entree", "sortie"):
             chemin = self._un_des(dossiers.entrees(r) if lieu == "entree" else racines, c["dossier"])
         if lieu == "documents":  # le dossier le plus précis qui contient tous ceux de la liste affichée
@@ -596,14 +633,11 @@ class Actions:
             if len(rangees) > 1 and not any(Path(chemin).is_relative_to(s) for s in racines):  # rangés à plusieurs endroits
                 if len(racines) > 1:
                     raise Refus(409, "Ces documents sont rangés dans plusieurs dossiers de sortie. Choisissez moins de documents, ou ouvrez leur dossier depuis leur fiche.")
-                chemin = r["sortie"]
+                chemin = str(racines[0])
         if not chemin or not Path(chemin).is_dir():
             raise Refus(404, "Ce dossier est introuvable.")
         systeme.ouvrir(Path(chemin))
         return {}
-
-    def demarrage(self, req) -> dict:
-        return {"actif": systeme.demarrage_auto(bool(req.json()["actif"]) if req.command == "POST" else None)}
 
     # ---- IA
 
@@ -749,12 +783,33 @@ class Actions:
         threading.Timer(0.3, self.quitter_service).start()
         return {}
 
+    # ---- alertes
+
+    def alertes(self, req, action) -> dict:
+        a = self.t.alertes
+        if action == "essayer":
+            return a.essayer()
+        if action == "parametres":
+            systeme.parametres_notifications()
+        elif action == "suivie":  # une fenêtre de Tiroir est passée devant après un clic sur l'alerte : inutile d'en ouvrir une autre
+            a.suivie.set()
+        else:  # vues : ce document, ou tous
+            a.vues(int(req.json().get("document") or 0) or None)
+        return {}
+
+    @staticmethod
+    def _programme(r: dict) -> bool:
+        """Tiroir a quelque chose à faire tout seul."""
+        return any(f["mode"] != "manuel" for f in (
+            r["frequence"], *(x["frequence"] for x in r["regles"] if x["actif"] and x["frequence"]), *([r["messagerie"]["frequence"]] if r["messagerie"]["actif"] else [])))
+
     def fenetre_fermee(self, req) -> dict:
-        """Sans passage programmé ni travail en cours, rien ne justifie de rester en mémoire."""
+        """Tiroir reste s'il veille. Sinon, il finit ce qu'il a commencé, puis libère la mémoire."""
         file = self.t.base.un("SELECT COUNT(*) n FROM documents WHERE statut IN ('attente','lecture','attente_ia','ia')")["n"]
         r = self.t.base.reglages()
-        programmes = [r["frequence"], *(x["frequence"] for x in r["regles"] if x["actif"] and x["frequence"]), *([r["messagerie"]["frequence"]] if r["messagerie"]["actif"] else [])]
-        reste = r["pret"] and (file > 0 or any(f["mode"] != "manuel" for f in programmes))
+        veille = r["pret"] and (self._programme(r) if not r["veille"] else r["veille"] == "oui")
+        reste = veille or r["pret"] and file > 0
+        self.t.alertes.partir = not veille
         if not reste:
             self.quitter(req)
         return {"reste": reste}
@@ -772,15 +827,16 @@ ROUTES = [
     ("POST", r"/api/documents/deplacer", "deplacer"), ("POST", r"/api/documents/oublier", "oublier"),
     ("POST", r"/api/categories", "creer_categorie"), ("POST", r"/api/categories/([\w-]+)", "changer_categorie"), ("DELETE", r"/api/categories/([\w-]+)", "changer_categorie"),
     ("PUT", r"/api/regles", "regles"), ("POST", r"/api/regles/essai", "essayer_regle"), ("POST", r"/api/regles/(\d+)/appliquer", "appliquer_regle"),
-    ("GET", r"/api/messagerie", "messagerie"), ("PUT", r"/api/messagerie", "messagerie"), ("POST", r"/api/messagerie/relever", "relever"), ("POST", r"/api/messagerie/essayer", "essayer_filtre"),
+    ("GET", r"/api/messagerie", "messagerie"), ("PUT", r"/api/messagerie", "messagerie"), ("POST", r"/api/messagerie/relever", "relever"), ("POST", r"/api/messagerie/ouvrir", "ouvrir_messagerie"), ("POST", r"/api/messagerie/essayer", "essayer_filtre"),
     ("POST", r"/api/import", "importer"), ("GET", r"/api/tableau", "tableau"), ("POST", r"/api/analyser", "analyser"),
     ("PUT", r"/api/reglages", "reglages"), ("GET", r"/api/reglages\.json", "exporter_reglages"), ("POST", r"/api/reglages/importer", "importer_reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
-    ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), ("GET", r"/api/demarrage", "demarrage"), ("POST", r"/api/demarrage", "demarrage"),
+    ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), 
     ("GET", r"/api/ia/modeles", "modeles"), ("POST", r"/api/ia/connecter", "connecter"), ("POST", r"/api/ia/deconnecter", "deconnecter"),
     ("GET", r"/api/ia/catalogue", "catalogue"), ("POST", r"/api/ia/telecharger", "telecharger"), ("DELETE", r"/api/ia/telecharger", "annuler_telechargement"), ("DELETE", r"/api/ia/modeles/([\w.-]+)", "supprimer_modele"),
     ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/conversations", "conversations"), ("DELETE", r"/api/conversations", "oublier_tout"),
     ("GET", r"/api/conversations/du-jour", "conversation_du_jour"), ("GET", r"/api/conversations/(\d+)", "conversation"), ("DELETE", r"/api/conversations/(\d+)", "oublier_conversation"),
     ("POST", r"/api/maj/verifier", "maj_verifier"), ("POST", r"/api/maj/(telecharger|annuler|installer|plus-tard|lues)", "maj_agir"),
+    ("POST", r"/api/alertes/(vues|essayer|parametres|suivie)", "alertes"),
     ("GET", r"/api/entree", "entree"), ("POST", r"/api/converser", "converser"), ("POST", r"/api/quitter", "quitter"), ("POST", r"/api/fenetre-fermee", "fenetre_fermee"),
 ]
 ROUTES = [(m, re.compile(p + r"\Z"), a) for m, p, a in ROUTES]

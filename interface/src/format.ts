@@ -19,6 +19,13 @@ export function moment(iso: string | null | undefined): string {
   return iso.length > 10 ? `${dateCourte(iso)} à ${enDate(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : dateCourte(iso)
 }
 
+/** Aujourd'hui, l'heure suffit : « à 14:05 ». Sinon, le jour : « le 30 déc. ». */
+export function heureCourte(iso: string, maintenant = new Date()): string {
+  const d = enDate(iso)
+  return joursAvant(iso.slice(0, 10), maintenant) === 0 ? `à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+    : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`
+}
+
 export function mois(iso: string, long = false): string {
   return enDate(`${iso.slice(0, 7)}-01`).toLocaleDateString('fr-FR', long ? { month: 'long', year: 'numeric' } : { month: 'short' }).replace('.', '')
 }
@@ -81,7 +88,8 @@ export const nomFichier = (chemin: string) => chemin.split(/[\\/]/).pop() ?? che
 
 export const couples = (r: Reglages): Couple[] => [{ entree: r.entree, sortie: r.sortie }, ...r.autres]
 /** Dossiers d'entrée, ou de sortie : plusieurs entrées peuvent partager la même sortie. */
-export const dossiersDe = (r: Reglages, lieu: keyof Couple) => [...new Set(couples(r).map((c) => c[lieu]))]
+export const dossiersDe = (r: Reglages, lieu: keyof Couple) => [...new Set([...(lieu === 'sortie' ? [principale(r)] : []), ...couples(r).map((c) => c[lieu])])]
+export const principale = (r: Reglages) => r.principale || r.sortie
 /** Nom court de chaque dossier. Deux noms pareils sont précédés de ce qui les distingue : « Paul › Scans ». */
 export function nomsDossiers(chemins: string[]): string[] {
   const morceaux = chemins.map((c) => c.split(/[\\/]/).filter(Boolean))

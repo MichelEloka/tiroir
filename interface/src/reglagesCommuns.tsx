@@ -34,7 +34,7 @@ export function ChoixDossier({ nom, aide, valeur, changer, nuage, ouvrir, direct
 }
 
 const AIDES = {
-  dossier: ['Tiroir regarde le dossier chaque minute.', 'Tiroir n’analyse le dossier que si vous cliquez sur « Analyser maintenant », et se ferme avec sa fenêtre.'],
+  dossier: ['Tiroir regarde le dossier chaque minute, et vous prévient aussitôt.', 'Tiroir n’analyse le dossier que si vous cliquez sur « Analyser maintenant ».'],
   regle: ['Ces fichiers sont pris dès leur arrivée, à la minute près.', 'Ces fichiers attendent que vous cliquiez sur « Analyser maintenant ».'],
   messagerie: ['Tiroir regarde la messagerie chaque minute.', 'Tiroir ne lit la messagerie que si vous cliquez sur « Lire maintenant ».'],
 }

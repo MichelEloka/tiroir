@@ -80,7 +80,7 @@ jobs:
           PYTHONUTF8: "1"
           TIROIR_INSTALLEUR: "1"
           TIROIR_IMAGES: ${{ runner.temp }}
-        run: .venv\Scripts\python -m pytest tests\test_installeur.py --durations=5
+        run: .venv\Scripts\python -m pytest tests\test_icone.py tests\test_installeur.py -rP --durations=5
       - name: Photos des fenêtres
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

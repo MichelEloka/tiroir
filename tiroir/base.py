@@ -23,13 +23,16 @@ CREATE TABLE IF NOT EXISTS documents(
   sortie TEXT, doublon_de INTEGER, pages INTEGER DEFAULT 0, apercus INTEGER DEFAULT 0,
   segments TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '{}', texte TEXT NOT NULL DEFAULT '',
   duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT, date_fichier TEXT,
-  courriel INTEGER, regle INTEGER, replacer INTEGER NOT NULL DEFAULT 0, resume TEXT, dossier TEXT, racine TEXT
+  courriel INTEGER, regle INTEGER, replacer INTEGER NOT NULL DEFAULT 0, resume TEXT, dossier TEXT, racine TEXT,
+  alerte INTEGER NOT NULL DEFAULT 0, rappel INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS i_empreinte ON documents(empreinte);
 CREATE INDEX IF NOT EXISTS i_statut ON documents(statut);
 CREATE INDEX IF NOT EXISTS i_date ON documents(date_document);
 CREATE INDEX IF NOT EXISTS i_sortie ON documents(sortie COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS i_sans_resume ON documents(recu) WHERE resume IS NULL AND statut IN ('classe','verifier');
+CREATE INDEX IF NOT EXISTS i_alerte ON documents(alerte) WHERE alerte>0;
+CREATE INDEX IF NOT EXISTS i_rappel ON documents(date_echeance) WHERE rappel=0 AND suivi='a_payer';
 CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(nom, emetteur, numero, objet, texte, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS passages(
   id INTEGER PRIMARY KEY, document INTEGER NOT NULL, rang INTEGER NOT NULL, page INTEGER NOT NULL, texte TEXT NOT NULL, segments TEXT NOT NULL, vecteur BLOB
@@ -80,6 +83,10 @@ EVOLUTIONS: list[str] = [
     """ALTER TABLE documents ADD COLUMN resume TEXT; ALTER TABLE documents ADD COLUMN dossier TEXT; ALTER TABLE documents ADD COLUMN racine TEXT;
        UPDATE documents SET dossier=e.d, racine=s.d FROM (SELECT json_extract(valeur, '$') d FROM reglages WHERE cle='entree') e, (SELECT json_extract(valeur, '$') d FROM reglages WHERE cle='sortie') s
          WHERE source='dossier' AND e.d<>'' AND s.d<>'' AND lower(substr(chemin, 1, length(rtrim(e.d, '\\/'))))=lower(rtrim(e.d, '\\/')) AND substr(chemin, length(rtrim(e.d, '\\/'))+1, 1) IN ('\\', '/')""",
+    # 0.7.0 : devis ou facture à annoncer, voir alertes.py ; échéance déjà annoncée.
+    # Dossier de sortie principal : jusqu'ici, celui du premier dossier d'entrée.
+    """ALTER TABLE documents ADD COLUMN alerte INTEGER NOT NULL DEFAULT 0; ALTER TABLE documents ADD COLUMN rappel INTEGER NOT NULL DEFAULT 0;
+       INSERT OR REPLACE INTO reglages SELECT 'principale', valeur FROM reglages WHERE cle='sortie'""",
 ]
 
 
@@ -103,13 +110,17 @@ DEFAUTS = {
     "pret": False,
     "entree": "",
     "sortie": "",
+    "principale": "",  # sortie des fichiers glissés dans Tiroir et des e-mails
     "autres": [],  # autres dossiers d'entrée, chacun avec sa sortie, voir dossiers.py
-    "frequence": {"mode": "jour", "heure": "20:00", "jour": 0},
+    "frequence": {"mode": "continu", "heure": "20:00", "jour": 0},
     "modele": MODELE_DEFAUT,
     "mes_noms": [],
     "ia": {"connectee": True, "auto": True, "moteur": "", "modele": "", "usage": "econome", "repos": 120, "carte_graphique": True, "resumes": True, "reponses": "developpees"},
     "coeurs": 0,
+    "veille": "",  # « oui » : Tiroir démarre avec Windows et reste quand sa fenêtre se ferme ; « non » ; vide : pas encore demandé
+    "alertes": {"documents": True, "echeances": True, "sources": True},  # voir alertes.py
     "alerte_jours": 7,
+    "rappels": {},  # source déconnectée → dernier rappel
     "theme": "auto",
     "affichage": "liste",  # des documents : « liste », « serree » ou « dossiers »
     "noms": "tiroir",  # des fichiers affichés : « tiroir » (nouveau nom) ou « origine »

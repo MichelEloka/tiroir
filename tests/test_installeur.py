@@ -110,7 +110,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
     api(i, "POST", "/api/analyser", {})
     attendre(lambda: api(i, "GET", "/api/etat")["compte"]["classe"] == len(formats))
     assert {"contrat", "e-mail", "tableau"} <= {c["cle"] for c in api(i, "GET", "/api/etat")["categories"]}
-    assert api(i, "POST", "/api/demarrage", {"actif": True})["actif"]
+    assert api(i, "PUT", "/api/reglages", {"veille": "oui"})["veille"] == {"choix": "oui", "demarre": True} and registre(DEMARRAGE, "TiroirEssai")
     range_ = [f for f in sortie.rglob("*") if f.is_file()]
     assert len(range_) == len(formats)
 

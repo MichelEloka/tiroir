@@ -58,6 +58,8 @@ export interface DocComplet extends Doc {
   mail: { nom: string; adresse: string; objet: string; date: string | null } | null
   regle_nom: string | null
   resume_demande: boolean
+  /** Différent de zéro : devis ou facture pas encore vu. */
+  alerte: number
 }
 
 export interface Modele {
@@ -87,7 +89,9 @@ export interface FiltreMail { expediteur: string; titre: string; motif?: boolean
 export interface ReglagesMessagerie {
   actif: boolean; client: string; surveiller: 'expediteurs' | 'titres' | 'deux'; filtres: FiltreMail[]; tous: boolean; texte: boolean; remonter: number; frequence: Frequence
 }
-export interface EtatMessagerie { en_cours: boolean; message: string; recus: number; dernier: string | null | undefined }
+/** Tiroir est-il relié à la messagerie, là, maintenant ? */
+export interface Lien { etat: 'connectee' | 'fermee' | 'panne' | 'a_connecter' | 'impossible' | 'absente'; client: string; nom: string }
+export interface EtatMessagerie { en_cours: boolean; message: string; recus: number; dernier: string | null | undefined; lien: Lien }
 export interface Messagerie { clients: { id: string; nom: string; utilisable: boolean; ouvert: boolean }[]; reglages: ReglagesMessagerie; etat: EtatMessagerie }
 
 export interface Couple { entree: string; sortie: string }
@@ -95,6 +99,8 @@ export interface Reglages {
   pret: boolean
   entree: string
   sortie: string
+  /** Dossier de sortie des fichiers glissés dans Tiroir et des e-mails. */
+  principale: string
   /** Autres dossiers d'entrée, chacun avec sa sortie. */
   autres: Couple[]
   frequence: Frequence
@@ -102,6 +108,9 @@ export interface Reglages {
   mes_noms: string[]
   ia: { connectee: boolean; auto: boolean; moteur: string; modele: string; usage: 'econome' | 'toujours'; repos: number; carte_graphique: boolean; resumes: boolean; reponses: 'developpees' | 'courtes' }
   coeurs: number
+  /** Démarrer avec Windows et rester en arrière-plan. Vide : pas encore demandé. */
+  veille: '' | 'oui' | 'non'
+  alertes: { documents: boolean; echeances: boolean; sources: boolean }
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
   affichage: 'liste' | 'serree' | 'dossiers'
@@ -135,9 +144,12 @@ export interface Etat {
   memoire: { totale: number; libre: number; service: number; lecture: number; ia: number }
   coeurs: { utilises: number; conseilles: number; total: number }
   /** Nom du service en ligne qui synchronise chaque dossier, vide s'il n'y en a pas. */
-  nuage: Couple & { autres: Couple[] }
+  nuage: Couple & { principale: string; autres: Couple[] }
   proposes: Couple
   echeances: Doc[]
+  /** Devis et factures pas encore vus. « windows » : ses notifications sont permises. « aller » : la page demandée depuis Windows. */
+  alertes: { n: number; nouveaux: Doc[]; windows: boolean; aller: { n: number; route: string } }
+  veille: { choix: Reglages['veille']; demarre: boolean }
   categories: Categorie[]
   messagerie: EtatMessagerie
 }

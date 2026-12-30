@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLecture, useVersion } from './api'
+import { envoyer, useLecture, useVersion } from './api'
 import { Bouton, DessinTiroir } from './composants'
 import { aller, Fournisseur, useRoute, useTiroir } from './contexte'
-import { pluriel } from './format'
+import { nomFichier, pluriel, principale } from './format'
 import { Meuble } from './Meuble'
 import { RechercheRapide } from './Recherche'
 import { Secours } from './Secours'
@@ -41,7 +41,22 @@ export function App() {
   )
 }
 
+/** Un clic sur une alerte de Windows : la fenêtre déjà ouverte passe devant et montre la page. */
+function useAppel() {
+  const { n, route } = useTiroir().etat.alertes.aller
+  const vu = useRef(n)
+  useEffect(() => {
+    const fenetre = (window as { pywebview?: { api?: { devant?: () => Promise<void> } } }).pywebview?.api
+    if (n === vu.current) return
+    vu.current = n
+    if (!fenetre?.devant) return // un simple onglet du navigateur ne peut pas passer devant : Tiroir en ouvrira un autre
+    aller(route)
+    void envoyer('/api/alertes/suivie').then(() => fenetre.devant!(), () => {})
+  }, [n, route])
+}
+
 function Cadre() {
+  useAppel()
   const [route] = useRoute()
   const page = route[0] ?? ''
   const [cherche, setCherche] = useState(false)
@@ -81,7 +96,7 @@ function Cadre() {
 
 /** On peut lâcher un fichier n'importe où dans la fenêtre. */
 function DepotPartout() {
-  const { importer, avertir } = useTiroir()
+  const { etat, importer, avertir } = useTiroir()
   const deposer = useCallback(
     async (fichiers: File[]) => {
       const n = (await importer(fichiers)).length
@@ -97,6 +112,7 @@ function DepotPartout() {
     <div className="voile">
       <DessinTiroir ouvert />
       <h2>Lâchez, Tiroir s’occupe du reste</h2>
+      <p>Les copies iront dans « {nomFichier(principale(etat.reglages))} »</p>
     </div>
   ) : null
 }

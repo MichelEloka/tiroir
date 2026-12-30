@@ -8,6 +8,8 @@ import pytest
 
 os.environ["OLLAMA_HOST"] = "127.0.0.1:9"  # les essais ne doivent pas dépendre des modèles installés sur ce PC
 os.environ["TIROIR_MAJ"] = "http://127.0.0.1:9"  # ni d'Internet
+os.environ["TIROIR_DEMARRAGE"] = os.devnull  # ni démarrage avec Windows
+os.environ["TIROIR_NOTIFICATIONS"] = os.devnull  # aucune alerte à l'écran pendant les essais
 
 RACINE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RACINE), str(RACINE / "scripts"), str(RACINE / "tests")]
@@ -59,6 +61,7 @@ class LecteurFactice:
 def t(tmp_path):
     tiroir = Tiroir(tmp_path / "donnees")
     tiroir.lecteur = LecteurFactice()
+    tiroir.messagerie.presentes = float("inf"), []  # aucune messagerie, quel que soit le PC des essais
     (tmp_path / "entree").mkdir()
     (tmp_path / "sortie").mkdir()
     tiroir.base.regler(pret=True, entree=str(tmp_path / "entree"), sortie=str(tmp_path / "sortie"), frequence={"mode": "manuel"}, mes_noms=["Société Modèle"])

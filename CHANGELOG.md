@@ -2,6 +2,16 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.7.0 — 30 décembre 2026
+
+- Tiroir vous prévient dans Windows quand un devis ou une facture arrive, avec l'expéditeur, le montant et l'échéance. Un clic sur l'alerte ouvre le document. Ce qui arrive ensemble ne fait qu'une alerte.
+- Il vous prévient aussi avant l'échéance d'une facture à payer.
+- Les nouveaux devis et factures restent en haut de l'accueil jusqu'à ce que vous les ayez vus.
+- Tiroir peut veiller en arrière-plan : il démarre avec Windows, sans fenêtre, et surveille vos dossiers et votre messagerie. Son icône reste près de l'heure. Un clic droit permet d'analyser tout de suite ou de l'arrêter.
+- Le menu montre en permanence si Outlook ou Thunderbird est connecté. S'il ne l'est pas, s'il est fermé ou si un dossier devient introuvable, Windows vous le rappelle, même fenêtre fermée.
+- Nouveau dossier de sortie principal : tous les fichiers que vous glissez dans Tiroir y sont rangés. Il se change dans Réglages > Dossiers.
+- Chaque alerte se règle ou se coupe dans Réglages > Alertes, où un bouton permet d'en essayer une.
+
 ## 0.6.0 — 30 décembre 2026
 
 - L'assistant répond avec des phrases : combien de documents, de qui, ce qu'il reste à payer, et de quoi ils parlent. Les chiffres sont toujours calculés par Tiroir, jamais par l'IA.
