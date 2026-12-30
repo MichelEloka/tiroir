@@ -111,6 +111,8 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   const [nom, setNom] = useState<Apercu | null>(null)
   const [retrait, setRetrait] = useState(false)
   const [envoi, setEnvoi] = useState(false)
+  const nouveau = !!d?.alerte
+  useEffect(() => { if (nouveau) void envoyer('/api/alertes/vues', { document: id }).catch(() => {}) }, [nouveau, id])
   const depart = useMemo(() => (d ? enSaisie(d) : null), [d])
   const v = saisie ?? depart
   const change = saisie !== null && JSON.stringify(saisie) !== JSON.stringify(depart)

@@ -3,7 +3,7 @@
 import io
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 ICI = Path(__file__).resolve().parent
@@ -24,6 +24,24 @@ LATERALE = f"""<body style="margin:0;background:#143f3a"><style>@font-face{{font
 <svg width="164" height="314" style="position:absolute;left:0;top:0">{tiroir(94, True)}{tiroir(146)}{tiroir(194)}{tiroir(242)}</svg></body>"""
 ENTETE = f'<body style="margin:0;background:#fff"><div style="position:absolute;right:12px;top:8px;width:40px">{ICONE}</div></body>'
 
+
+
+def pointee():
+    """La même icône avec un point : « il y a quelque chose à voir »."""
+    ico, images = Image.open(ICI.parent / "tiroir/icone.ico"), []
+    for n, _ in sorted(ico.info["sizes"]):
+        if n > 64:
+            continue
+        i = ico.ico.getimage((n, n)).convert("RGBA").resize((n * 8, n * 8), Image.LANCZOS)
+        r, d = n * 8 * 0.29, ImageDraw.Draw(i)
+        c = n * 8 - r
+        d.ellipse((c - r, c - r, c + r, c + r), fill=(0, 0, 0, 0))  # un cerne vide le détache de l'icône
+        d.ellipse((c - r * 0.8, c - r * 0.8, c + r * 0.8, c + r * 0.8), fill="#ff8a1f")
+        images.append(i.resize((n, n), Image.LANCZOS))
+    images[-1].save(ICI.parent / "tiroir/icone-point.ico", sizes=[i.size for i in images], append_images=images[:-1])
+
+
+pointee()
 with sync_playwright() as pw:
     nav = pw.chromium.launch(channel="msedge")
     for nom, html, l, h in (("laterale", LATERALE, 164, 314), ("entete", ENTETE, 150, 57)):

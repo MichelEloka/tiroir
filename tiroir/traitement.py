@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ from itertools import islice
 from pathlib import Path
 
 from . import catalogue, courriels, dossiers, facturx, ia as mod_ia, nommage, recit, regles, regles_nom, resumes, systeme, textes
+from .alertes import Alertes
 from .base import Base, maintenant
 from .categories import CHIFFREES, PAR_FORMAT
 from .lecture import Lecteur
@@ -62,8 +64,10 @@ class Tiroir:
         self.telechargement = Telechargement(dossier, self.prevenir, self._modele_recu)
         self.maj = MiseAJour(dossier, self.base, self.prevenir)
         self.messagerie = Messagerie(self)
+        self.alertes = Alertes(self)
         self.pc: dict | None = None  # mesuré une fois, à la première ouverture de la liste des modèles
         self.passage_force = False
+        self.erreur = ""  # du dernier tour, notée une seule fois
         self.dus: list = []  # ce que le prochain passage doit prendre : « dossier », ou le numéro d'une règle
         self.prochain: datetime | None = None
         self.message_dossier = ""
@@ -89,6 +93,8 @@ class Tiroir:
         return {"pc": catalogue.decrire(self.pc), "modeles": catalogue.conseiller(self.pc, presents)}
 
     def demarrer(self) -> None:
+        if not self.base.reglages()["veille"] and systeme.demarrage_auto():  # déjà demandé avec une version précédente
+            self.base.regler(veille="oui")
         self.maj.demarrer()
         self.telechargement.reprendre()
         threading.Thread(target=self._boucle, name="tiroir", daemon=True).start()
@@ -97,6 +103,7 @@ class Tiroir:
         self.fin.set()
         self.telechargement.arreter()
         self.maj.arreter()
+        self.alertes.arreter()
         self.reveil.set()
         self.prevenir()
         self.lecteur.arreter()
@@ -114,16 +121,30 @@ class Tiroir:
         self.ia.adapter()
         while not self.fin.is_set():
             self.reveil.clear()
-            if self._passage_du():
-                self.analyser_dossier(None if self.passage_force else self.dus)
-            if self._courrier_du():
-                self.messagerie.relever()
-            if self._un_document():
-                continue
-            if self.lecteur.p and time.time() - self.lecteur.dernier > REPOS_LECTEUR:
-                self.lecteur.arreter()
-                self.prevenir()
-            self.reveil.wait(5 if self.lecteur.p else 30)
+            try:
+                if self._tour():
+                    continue
+                self.erreur = ""
+            except Exception as e:  # Tiroir veille sans fenêtre : une erreur imprévue ne doit pas arrêter la surveillance en silence
+                if (erreur := f"Erreur, nouvel essai dans un instant : {type(e).__name__}: {e}"[:300]) != self.erreur:
+                    self.erreur = erreur
+                    with contextlib.suppress(Exception):
+                        self.base.noter(None, erreur)
+            self.reveil.wait(5 if self.lecteur.p else 10 if self.alertes.pages else 30)
+
+    def _tour(self) -> bool:
+        """Vrai s'il reste peut-être un document à lire."""
+        if self._passage_du():
+            self.analyser_dossier(None if self.passage_force else self.dus)
+        if self._courrier_du():
+            self.messagerie.relever()
+        self.alertes.tour()
+        if self._un_document():
+            return True
+        if self.lecteur.p and time.time() - self.lecteur.dernier > REPOS_LECTEUR:
+            self.lecteur.arreter()
+            self.prevenir()
+        return False
 
     # ---- calendrier
 
@@ -154,6 +175,12 @@ class Tiroir:
     def analyser_maintenant(self) -> None:
         self.passage_force = True
         self.reveil.set()
+
+    def tout_analyser(self) -> None:
+        """Dossiers et messagerie, tout de suite."""
+        if self.base.reglages()["messagerie"]["actif"]:
+            self.messagerie.relever()
+        self.analyser_maintenant()
 
     def recalculer(self) -> None:
         r = self.base.reglages()
@@ -530,6 +557,8 @@ class Tiroir:
                 self.apprendre(ident)
         elif statut == "verifier":
             self.base.changer(ident, traite=maintenant())
+        if statut != "attente_ia" and not d["traite"]:  # pas une relecture
+            self.alertes.arrivee(ident)
         self.base.indexer(ident)
         self.prevenir()
 
@@ -588,6 +617,7 @@ class Tiroir:
         except OSError:  # la base et le disque doivent dire la même chose
             self.base.changer(ident, suivi=d["suivi"], **{c: d[c] for c in valeurs})
             raise
+        self.alertes.corrigee(ident)
         if autre_type or any(c == "type" for c, _ in json.loads(d["doutes"])):
             self._apprendre_titre(ident)
         self.apprendre(ident)
@@ -686,6 +716,7 @@ class Tiroir:
             self.base.changer(ident, statut="verifier", sortie=None, doutes=json.dumps([["", "Classement annulé"]], ensure_ascii=False))
             self.base.noter(ident, "Classement annulé")
         self.base.indexer(ident)
+        self.alertes.vues(ident)
         self.prevenir()
 
     def ignorer(self, ident: int) -> None:

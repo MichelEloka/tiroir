@@ -1,7 +1,11 @@
 """L'interface avec beaucoup de documents, dans un vrai navigateur."""
 
+import json
+import re
+
+import pytest
 from navigateur import fenetre, service
-from test_reel import api, attendre, preparer
+from test_reel import EX, api, attendre, preparer
 
 
 def remplir(d, combien):
@@ -145,3 +149,69 @@ def test_de_la_reponse_a_la_liste_et_resume_sur_la_fiche():
             page.get_by_text("scan_0008.pdf").first.wait_for()
             assert page.get_by_role("heading", name="Résumé").count() == 0
             assert not page.erreurs
+
+
+@pytest.mark.skipif(not (EX / "attendu.json").exists(), reason="lancer scripts/creer_exemples.py")
+def test_alertes_messagerie_et_dossier_principal():
+    """Une alerte pour tout ce qui arrive ensemble, des nouveautés à voir, l'état de la messagerie, le dossier des fichiers glissés."""
+    lien, appel = {"etat": "connectee", "client": "outlook", "nom": "Outlook"}, {}
+
+    def falsifier(route):  # la messagerie de l'ordinateur d'essai ne compte pas, et personne n'y clique sur une alerte
+        r = route.fetch()
+        e = r.json()
+        e["messagerie"]["lien"] = lien
+        e["alertes"]["aller"] = appel or e["alertes"]["aller"]
+        route.fulfill(response=r, json=e)
+
+    with service() as (d, i, p), fenetre(i) as page:
+        # « Veiller en arrière-plan » est proposé dès le premier lancement
+        for _ in range(2):
+            page.get_by_role("button", name="Continuer").click()
+        assert page.get_by_role("switch", name="Veiller en arrière-plan").get_attribute("aria-checked") == "true"
+        assert not (d / "demarrage.txt").exists()
+
+        preparer(d, i, "graphiste.pdf", "chaudiere.pdf", "facture_electronique.pdf", "courrier_mairie.pdf")
+        page.context.add_init_script("window.appels = []; window.pywebview = { api: { theme: async () => {}, devant: async () => { appels.push('devant') } } }")
+        page.route("**/api/etat", falsifier)
+        page.goto(page.url.split("#")[0] + "#/")
+        page.reload()
+        page.get_by_role("button", name="Oui, veiller").click()
+        page.locator(".question-veille").wait_for(state="detached")
+        assert (d / "demarrage.txt").read_text("utf-8") == "True"
+
+        # une seule alerte Windows, et les mêmes documents sur l'accueil ; un courrier n'en fait pas partie
+        api(i, "POST", "/api/analyser", {})
+        alertes = attendre(lambda: (f := d / "alertes.jsonl").exists() and [json.loads(x) for x in f.read_text("utf-8").splitlines()])
+        assert [a[0] for a in alertes] == ["3 nouvelles factures"] and "à vérifier" in alertes[0][1]
+        nouveaux = page.locator(".nouveaux")
+        nouveaux.get_by_role("heading", name="Nouveaux devis et factures").wait_for()
+        assert nouveaux.locator(".ligne-doc").count() == 3
+        page.locator(".tiroir .compteur[aria-label*='3 nouveaux devis et factures']").wait_for()
+
+        # en ouvrir un suffit pour l'avoir vu ; « J'ai vu » vaut pour les autres
+        nouveaux.locator(".ligne-doc").first.click()
+        page.get_by_role("heading", name="Le fichier").wait_for()
+        attendre(lambda: api(i, "GET", "/api/etat")["alertes"]["n"] == 2)
+        page.get_by_role("link", name="Accueil").click()
+        nouveaux.get_by_role("button", name="J’ai vu").click()
+        nouveaux.wait_for(state="detached")
+
+        # la messagerie, toujours visible ; clic sur une alerte de Windows : la bonne page s'ouvre et la fenêtre passe devant
+        page.locator(".temoin.connectee", has_text="Connecté").wait_for()
+        lien["etat"] = "fermee"
+        appel.update(n=7, route="/reglages/alertes")
+        api(i, "PUT", "/api/reglages", {"alerte_jours": 6})
+        page.locator(".temoin.fermee", has_text="Fermé").wait_for()
+        page.get_by_role("heading", name="Me prévenir dans Windows").wait_for()
+        attendre(lambda: page.evaluate("appels") == ["devant"], 5)
+        page.get_by_role("switch", name=re.compile("source")).click()
+        attendre(lambda: api(i, "GET", "/api/etat")["reglages"]["alertes"] == {"documents": True, "echeances": True, "sources": False})
+
+        # les fichiers glissés vont dans le dossier principal, même s'il n'est la sortie d'aucun dossier d'entrée
+        api(i, "PUT", "/api/reglages", {"principale": str(d / "glisses"), "entree": str(d / "entree"), "sortie": str(d / "sortie")})
+        page.get_by_role("link", name="Accueil").click()
+        page.locator(".depot", has_text="les copies vont dans glisses").wait_for()
+        page.set_input_files(".depot input[type=file]", str(EX / "proposition_0.pdf"))
+        page.get_by_text("1 document ajouté.").wait_for()
+        attendre(lambda: list((d / "glisses").rglob("*.pdf")))
+        assert page.erreurs == [] and page.exterieur == []

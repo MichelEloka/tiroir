@@ -1,10 +1,10 @@
-import { Cpu, Download, FolderOpen, FolderSync, ListFilter, Mail, MemoryStick, Monitor, Power, RefreshCw, Sparkles, Tag, X, type LucideIcon } from 'lucide-react'
+import { Bell, BellOff, BellRing, Cpu, Download, FolderOpen, FolderSync, ListFilter, Mail, MemoryStick, Monitor, Power, RefreshCw, Sparkles, Tag, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, envoyer, lire, useLecture } from '../api'
+import { api, envoyer, useLecture } from '../api'
 import { Bouton, Choix, Interrupteur, Page } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { Couples } from '../Couples'
-import { moment, taille, pluriel } from '../format'
+import { Couples, SortiePrincipale } from '../Couples'
+import { moment, passage, taille, pluriel } from '../format'
 import { Avancement } from '../MiseAJour'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixFrequence } from '../reglagesCommuns'
@@ -14,7 +14,7 @@ import { Messagerie } from './Messagerie'
 import { Regles } from './Regles'
 
 export const ONGLETS: [string, string, LucideIcon][] = [
-  ['dossiers', 'Dossiers et fréquence', FolderSync], ['nom', 'Nom des fichiers', Tag], ['regles', 'Règles', ListFilter], ['messagerie', 'Messagerie', Mail], ['ia', 'IA locale', Sparkles], ['ordinateur', 'Cet ordinateur', Monitor],
+  ['dossiers', 'Dossiers', FolderSync], ['nom', 'Nom des fichiers', Tag], ['regles', 'Règles', ListFilter], ['messagerie', 'Messagerie', Mail], ['alertes', 'Alertes', Bell], ['ia', 'IA locale', Sparkles], ['ordinateur', 'Cet ordinateur', Monitor],
 ]
 
 export function Reglages({ onglet }: { onglet: string }) {
@@ -32,9 +32,9 @@ export function Reglages({ onglet }: { onglet: string }) {
       </div>
       {onglet === 'dossiers' && (
         <div className="reglages">
+          <SortiePrincipale enregistrer={(principale, message) => changer({ principale }, message)} />
           <Couples enregistrer={([premier, ...autres], message) => changer({ ...premier!, autres }, message)} />
           <section><h2>Fréquence d’analyse</h2><ChoixFrequence valeur={r.frequence} changer={(frequence) => changer({ frequence })} /></section>
-          <Alertes valeur={r.alerte_jours} changer={(alerte_jours) => changer({ alerte_jours })} />
           <MesNoms noms={r.mes_noms} changer={(mes_noms) => changer({ mes_noms })} />
         </div>
       )}
@@ -46,18 +46,63 @@ export function Reglages({ onglet }: { onglet: string }) {
       )}
       {onglet === 'regles' && <Regles />}
       {onglet === 'messagerie' && <Messagerie />}
+      {onglet === 'alertes' && <Alertes changer={changer} />}
       {onglet === 'ia' && <IaLocale changer={changer} />}
       {onglet === 'ordinateur' && <Ordinateur changer={changer} />}
     </Page>
   )
 }
 
-function Alertes({ valeur, changer }: { valeur: number; changer: (n: number) => void }) {
+function Alertes({ changer }: { changer: (c: Partial<R>, message?: string) => Promise<boolean> }) {
+  const { etat, tenter } = useTiroir()
+  const r = etat.reglages
+  const { choix, demarre } = etat.veille
+  const [essai, setEssai] = useState<'' | 'en_cours' | 'vue' | 'cachee'>('')
+  const essayer = async () => {
+    setEssai('en_cours')
+    const fait = await tenter(async () => setEssai((await envoyer<{ affichee: boolean }>('/api/alertes/essayer')).affichee ? 'vue' : 'cachee'))
+    if (!fait) setEssai('')
+  }
+  const alerte = (c: keyof R['alertes'], nom: string, aide: string) => (
+    <div className="ligne-reglage"><span><strong>{nom}</strong><small>{aide}</small></span>
+      <Interrupteur nom={nom} actif={r.alertes[c]} changer={(v) => changer({ alertes: { ...r.alertes, [c]: v } })} />
+    </div>
+  )
+  const parametres = <Bouton icone={BellRing} onClick={() => tenter(() => envoyer('/api/alertes/parametres'))}>Ouvrir les notifications de Windows</Bouton>
   return (
-    <section>
-      <h2>Alerte avant échéance</h2>
-      <Choix nom="Alerte avant échéance" valeur={String(valeur)} changer={(v) => changer(Number(v))} options={[['3', '3 jours'], ['7', '7 jours'], ['15', '15 jours'], ['30', '30 jours']]} />
-    </section>
+    <div className="reglages">
+      <div className="ligne-reglage"><span><strong>Veiller en arrière-plan</strong><small>Tiroir démarre avec Windows, sans fenêtre, et continue quand vous fermez la sienne. Il surveille vos dossiers et votre messagerie, et vous prévient. Son icône est près de l’heure, souvent derrière la flèche « ^ » : un clic droit permet de l’arrêter.</small></span>
+        <Interrupteur nom="Veiller en arrière-plan" actif={choix === 'oui' && demarre} changer={(v) => changer({ veille: v ? 'oui' : 'non' })} />
+      </div>
+      {choix === 'non' && <p className="bandeau">Tiroir s’arrête avec sa fenêtre : les alertes n’apparaissent que lorsqu’elle est ouverte.</p>}
+      <section>
+        <h2><Bell size={19} aria-hidden />Me prévenir dans Windows</h2>
+        {alerte('documents', 'À l’arrivée d’un devis ou d’une facture', 'Une seule alerte pour tout ce qui arrive ensemble. Les nouveaux restent aussi sur l’accueil jusqu’à ce que vous les ayez vus.')}
+        {r.frequence.mode !== 'continu' && r.alertes.documents && <p className="discret">Vos dossiers ne sont pas regardés en continu. Prochain passage : {passage(etat.prochain).toLowerCase()}. <a href="#/reglages/dossiers">Changer la fréquence</a></p>}
+        {alerte('echeances', 'Avant l’échéance d’une facture à payer', 'Une fois par facture, tant qu’elle n’est pas marquée comme payée.')}
+        {alerte('sources', 'Quand une source n’est plus surveillée', 'Messagerie non connectée ou fermée, dossier d’entrée introuvable. Tiroir le rappelle toutes les quatre heures, et une fois par jour si la messagerie n’a jamais été connectée.')}
+      </section>
+      <section>
+        <h2>Combien de temps avant l’échéance ?</h2>
+        <Choix nom="Alerte avant échéance" valeur={String(r.alerte_jours)} changer={(v) => changer({ alerte_jours: Number(v) })} options={[['3', '3 jours'], ['7', '7 jours'], ['15', '15 jours'], ['30', '30 jours']]} />
+        <p className="discret">Les factures de cette période sont aussi sur l’accueil, dans « À payer ».</p>
+      </section>
+      <section>
+        <h2>Essayer</h2>
+        {!etat.alertes.windows ? <>
+          <p className="bandeau"><BellOff size={18} aria-hidden />Les notifications sont coupées dans Windows. Les alertes de Tiroir restent sur son accueil, mais n’apparaissent pas à l’écran.</p>
+          <p className="discret">Dans la fenêtre qui s’ouvre, activez « Notifications » tout en haut.</p>
+          {parametres}
+        </> : <>
+          <Bouton icone={BellRing} disabled={essai === 'en_cours'} onClick={essayer}>{essai === 'en_cours' ? 'Regardez en bas à droite…' : 'Envoyer une alerte d’essai'}</Bouton>
+          {essai === 'vue' && <p role="status">Windows a montré l’alerte.</p>}
+          {essai === 'cachee' && <>
+            <p role="status" className="bandeau"><BellOff size={18} aria-hidden />Windows n’a pas montré l’alerte. Vérifiez que « Ne pas déranger » est arrêté et que Tiroir a le droit d’envoyer des notifications. En attendant, il garde ses alertes et réessaie toutes les demi-heures.</p>
+            {parametres}
+          </>}
+        </>}
+      </section>
+    </div>
   )
 }
 
@@ -242,9 +287,7 @@ function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => P
 function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme']; maj?: { auto: boolean } }) => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const { memoire: m, coeurs, reglages } = etat
-  const [auto, setAuto] = useState<boolean | null>(null)
   useEffect(() => {
-    lire<{ actif: boolean }>('/api/demarrage').then((x) => setAuto(x.actif), () => {})
     const t = setInterval(() => void relire(), 4000)
     return () => clearInterval(t)
   }, [relire])
@@ -267,9 +310,6 @@ function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['th
         <Choix nom="Cœurs utilisés" valeur={String(reglages.coeurs)} changer={(v) => changer({ coeurs: Number(v) })} options={options.map((n) => [String(n), n === 0 ? `Automatique (${coeurs.conseilles})` : String(n)])} />
         <p className="discret">Nombre de cœurs utilisés pendant la lecture, sur {coeurs.total}. Moins de cœurs, c’est plus lent, mais l’ordinateur reste plus fluide.</p>
       </section>
-      <label className="ligne-reglage"><span><strong>Démarrer avec Windows</strong><small>Nécessaire pour les passages automatiques. Seul le service démarre, sans fenêtre.</small></span>
-        <Interrupteur nom="Démarrer avec Windows" actif={auto ?? false} disabled={auto === null} changer={(actif) => tenter(async () => setAuto((await envoyer<{ actif: boolean }>('/api/demarrage', { actif })).actif))} />
-      </label>
       <Transfert />
       <MisesAJour changer={changer} />
       <section>
@@ -278,7 +318,7 @@ function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['th
       </section>
       <section className="fin">
         <Bouton icone={Power} onClick={() => tenter(async () => { await envoyer('/api/quitter'); document.body.classList.add('quitte') })}>Arrêter Tiroir</Bouton>
-        <p className="discret">Les passages automatiques s’arrêtent jusqu’à la prochaine ouverture.</p>
+        <p className="discret">Il ne surveille plus rien et n’alerte plus jusqu’à sa prochaine ouverture. Pour qu’il ne démarre plus avec Windows, voyez <a href="#/reglages/alertes">Alertes</a>.</p>
       </section>
     </div>
   )

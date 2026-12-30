@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { Bouton } from '../composants'
+import { Bouton, Interrupteur } from '../composants'
 import { useTiroir } from '../contexte'
 import { BoutonTheme } from '../Meuble'
 import { ConstructeurNom } from '../NomFichier'
@@ -19,6 +19,7 @@ export function Bienvenue() {
   const [sortie, setSortie] = useState(r.sortie || etat.proposes.sortie)
   const [frequence, setFrequence] = useState(r.frequence)
   const [modele, setModele] = useState(r.modele)
+  const [veille, setVeille] = useState(true)
   const [nuage, setNuage] = useState({ entree: '', sortie: '' })
   const [envoi, setEnvoi] = useState(false)
   useEffect(() => { document.title = 'Bienvenue – Tiroir' }, [])
@@ -29,7 +30,7 @@ export function Bienvenue() {
     await tenter(async () => {
       if (etape === 1) setNuage((await enregistrer({ entree, sortie })).nuage)
       if (etape < 3) return setEtape(etape + 1)
-      await enregistrer({ entree, sortie, frequence, modele, pret: true })
+      await enregistrer({ entree, sortie, frequence, modele, veille: veille ? 'oui' : 'non', pret: true })
       location.hash = '/'
       await relire()
     })
@@ -67,16 +68,19 @@ export function Bienvenue() {
         {etape === 1 && (
           <>
             <h1>Où ranger les copies ?</h1>
-            <p>Tiroir y dépose une copie renommée de chaque document. Vos originaux ne sont ni déplacés, ni modifiés, ni supprimés.</p>
+            <p>Tiroir y dépose une copie renommée de chaque document, même de ceux que vous glissez dans sa fenêtre. Vos originaux ne sont ni déplacés, ni modifiés, ni supprimés.</p>
             <ChoixDossier nom="Dossier de sortie" aide="S’il n’existe pas, Tiroir le crée." valeur={sortie} changer={setSortie} nuage={nuage.sortie} />
           </>
         )}
         {etape === 2 && (
           <>
             <h1>À quel rythme ?</h1>
-            <p>Sur un ordinateur modeste, un passage le soir ne gêne personne.</p>
+            <p>Dès l’arrivée, vous êtes prévenu tout de suite. Une fois par jour suffit si l’ordinateur est très modeste.</p>
             {(nuage.entree || nuage.sortie) && <p className="bandeau">Un de vos dossiers est synchronisé avec {nuage.entree || nuage.sortie}. Revenez en arrière pour en choisir un qui reste sur cet ordinateur.</p>}
             <ChoixFrequence valeur={frequence} changer={setFrequence} />
+            <div className="ligne-reglage veille"><span><strong>Veiller en arrière-plan</strong><small>Tiroir démarre avec Windows, sans fenêtre. Il surveille vos dossiers et votre messagerie, et vous prévient quand un devis ou une facture arrive. Son icône reste près de l’heure.</small></span>
+              <Interrupteur nom="Veiller en arrière-plan" actif={veille} changer={setVeille} />
+            </div>
           </>
         )}
         {etape === 3 && (

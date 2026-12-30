@@ -104,6 +104,7 @@ def test_ancien_service_remplace_apres_une_mise_a_jour(tmp_path, monkeypatch):
 def test_desinstaller_ne_retire_que_son_demarrage(monkeypatch):
     import winreg
 
+    monkeypatch.delenv("TIROIR_DEMARRAGE", raising=False)
     monkeypatch.setattr(systeme, "CLE_DEMARRAGE", r"Software\Tiroir-essai")
     systeme.oublier_demarrage()  # rien à retirer : pas d'erreur
     systeme.demarrage_auto(True)

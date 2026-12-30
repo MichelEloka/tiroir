@@ -1,6 +1,6 @@
 """Les dossiers d'entrée, autant que l'utilisateur en veut, et le dossier de sortie de chacun.
 
-Le premier couple reçoit aussi ce qui n'arrive d'aucun de ces dossiers : e-mails et fichiers déposés dans Tiroir.
+Le dossier de sortie principal reçoit ce qui n'arrive d'aucun d'eux : fichiers glissés dans Tiroir, e-mails, dossier analysé une seule fois.
 """
 
 from pathlib import Path
@@ -16,9 +16,13 @@ def entrees(r: dict) -> list[Path]:
     return [e for e, _ in couples(r)]
 
 
+def principale(r: dict) -> Path:
+    return Path(r["principale"] or r["sortie"])
+
+
 def sorties(r: dict) -> list[Path]:
-    """Sans répétition : plusieurs entrées peuvent partager la même sortie."""
-    return list(dict.fromkeys(s for _, s in couples(r)))
+    """La principale d'abord. Sans répétition : plusieurs entrées peuvent partager la même sortie."""
+    return list(dict.fromkeys([*([principale(r)] if r["principale"] or r["sortie"] else []), *(s for _, s in couples(r))]))
 
 
 def arrivee(fichier: Path, r: dict) -> Path | None:
@@ -34,7 +38,7 @@ def sortie_de(d: dict, r: dict) -> Path:
                 return s
         if d.get("racine") and Path(d["racine"]).is_dir():
             return Path(d["racine"])
-    return Path(r["sortie"])
+    return principale(r)
 
 
 def situer(dossier: Path, r: dict) -> str:

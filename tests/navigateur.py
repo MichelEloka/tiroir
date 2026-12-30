@@ -21,7 +21,7 @@ def service(**env):
     d = Path(tempfile.mkdtemp(prefix="tiroir-essai-"))
     p = subprocess.Popen(
         [*PROGRAMME, "--role=service"], cwd=RACINE,
-        env={**os.environ, "TIROIR_DONNEES": str(d / "donnees"), "PYTHONUTF8": "1", **env},
+        env={**os.environ, "TIROIR_DONNEES": str(d / "donnees"), "PYTHONUTF8": "1", "TIROIR_NOTIFICATIONS": str(d / "alertes.jsonl"), "TIROIR_DEMARRAGE": str(d / "demarrage.txt"), **env},
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:

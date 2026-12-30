@@ -4,9 +4,9 @@ import { BoutonAnalyse } from './Analyse'
 import { api, envoyer } from './api'
 import { Interrupteur } from './composants'
 import { aller, useTiroir } from './contexte'
-import { taille } from './format'
+import { heureCourte, pluriel, taille } from './format'
 import { basculerTheme } from './theme'
-import type { Etat } from './types'
+import type { Etat, Lien } from './types'
 
 export const TIROIRS: [string, string, LucideIcon][] = [
   ['', 'Accueil', House],
@@ -20,6 +20,12 @@ export const TIROIRS: [string, string, LucideIcon][] = [
 export function Meuble({ page, chercher }: { page: string; chercher: () => void }) {
   const { etat } = useTiroir()
   const actif = page === 'document' ? 'documents' : page
+  const { verifier } = etat.compte
+  const nouveaux = etat.alertes.n
+  const compteurs: Record<string, { n: number; dit: string } | false> = {
+    '': nouveaux > 0 && { n: nouveaux, dit: pluriel(nouveaux, 'nouveau devis ou facture', 'nouveaux devis et factures') },
+    verifier: verifier > 0 && { n: verifier, dit: `${verifier} à vérifier` },
+  }
   return (
     <aside className="meuble">
       <a className="marque" href="#/"><img src="/icone.svg" alt="" width={30} height={30} />Tiroir</a>
@@ -31,8 +37,8 @@ export function Meuble({ page, chercher }: { page: string; chercher: () => void 
             <span className="tiroir-papiers" aria-hidden />
             <span className="tiroir-face">
               <span className="etiquette"><Icone size={16} aria-hidden />{nom}</span>
-              {cle === 'verifier' && etat.compte.verifier > 0 ? (
-                <span className="compteur" aria-label={`${etat.compte.verifier} à vérifier`}>{etat.compte.verifier}</span>
+              {compteurs[cle] ? (
+                <span className="compteur" aria-label={compteurs[cle].dit}>{compteurs[cle].n}</span>
               ) : (
                 <span className="poignee" aria-hidden />
               )}
@@ -42,6 +48,7 @@ export function Meuble({ page, chercher }: { page: string; chercher: () => void 
       </nav>
       <div className="meuble-bas">
         <TemoinMaj />
+        <TemoinMessagerie />
         <TemoinIa />
         <BoutonTheme />
       </div>
@@ -71,7 +78,22 @@ function TemoinMaj() {
   return (
     <a className="temoin-maj" href="#/reglages/ordinateur">
       <Download size={16} aria-hidden />
-      {maj.phase === 'telechargement' ? `Mise à jour, ${Math.floor((maj.fait / maj.taille) * 100)} %` : `Mise à jour ${maj.version} disponible`}
+      {maj.phase === 'telechargement' ? `Mise à jour, ${Math.floor((maj.fait / maj.taille) * 100)} %` : <span>Mise à jour {maj.version}<span className="en-plus"> disponible</span></span>}
+    </a>
+  )
+}
+
+/** Toujours visible : Tiroir est-il relié à la messagerie ? */
+function TemoinMessagerie() {
+  const { lien, dernier, en_cours } = useTiroir().etat.messagerie
+  const dit: Record<Lien['etat'], string> = {
+    connectee: en_cours ? 'Lecture…' : dernier ? `Connecté, lu ${heureCourte(dernier)}` : 'Connecté',
+    fermee: 'Fermé, à rouvrir', panne: 'Ne répond plus', a_connecter: 'Non connecté', impossible: 'Non connecté', absente: 'Non connectée',
+  }
+  return (
+    <a className={`temoin messagerie ${lien.etat}`} href="#/reglages/messagerie" aria-label={`${lien.nom} : ${dit[lien.etat]}`}>
+      <span className="voyant" aria-hidden />
+      <span><strong>{lien.nom}</strong><small>{dit[lien.etat]}</small></span>
     </a>
   )
 }

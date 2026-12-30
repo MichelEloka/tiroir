@@ -49,19 +49,35 @@ Ces sites voient l'adresse IP de l'ordinateur, comme pour toute page web, et le 
 
 ## Dossiers
 
-Tiroir regarde autant de dossiers d'entrée que voulu (100 au plus), chacun avec son dossier de sortie : Réglages > Dossiers et fréquence.
+Tiroir regarde autant de dossiers d'entrée que voulu (100 au plus), chacun avec son dossier de sortie : Réglages > Dossiers.
+
+Le **dossier de sortie principal** reçoit tous les fichiers glissés dans Tiroir et ceux reçus par e-mail. Au départ, c'est le dossier de sortie choisi au premier lancement. Si on le change, les dossiers d'entrée qui s'en servaient suivent.
 
 | Situation | Ce que fait Tiroir |
 |---|---|
 | Plusieurs entrées vers la même sortie | Permis |
 | Un dossier d'entrée dans un autre | Ses fichiers sont pris une seule fois et suivent sa propre sortie |
 | Un dossier d'entrée dans un dossier de sortie | Refusé : Tiroir reprendrait ses propres copies |
-| E-mails et fichiers déposés dans Tiroir | Rangés dans la sortie du premier dossier |
 | Le même fichier dans deux dossiers d'entrée | Copié une seule fois, signalé comme doublon |
 | Dossier introuvable (disque débranché, réseau coupé) | Signalé, les autres sont lus quand même |
 | Dossier retiré de la liste | Rien n'est supprimé. Ses documents gardent leur sortie, même corrigés plus tard |
 
 La fréquence, le modèle de nom et les règles valent pour tous les dossiers.
+
+## Alertes
+
+Tiroir peut **veiller en arrière-plan** : il démarre avec Windows, sans fenêtre, et surveille les dossiers et la messagerie. Son icône est près de l'heure, souvent derrière la flèche « ^ » de Windows 11 ; un clic droit permet d'analyser tout de suite, de voir l'état de la messagerie ou de l'arrêter. C'est proposé au premier lancement, puis dans Réglages > Alertes. Mesuré au repos : 24 Mo de mémoire, aucune activité du processeur en 20 secondes.
+
+| Alerte Windows | Quand |
+|---|---|
+| Nouveau devis, nouvelle facture | Dès que le document est lu. Une seule alerte pour tout ce qui arrive ensemble, avec l'expéditeur, le montant et l'échéance |
+| Facture à payer | Une fois par facture, 7 jours avant l'échéance (réglable de 3 à 30) |
+| Messagerie fermée ou qui ne répond plus, dossier introuvable | Après 5 minutes, puis toutes les 4 heures tant que ce n'est pas réparé |
+| Outlook ou Thunderbird présent, mais jamais connecté à Tiroir | Une fois par jour |
+
+Un clic sur l'alerte ouvre le document ou le réglage concerné. Rien ne s'affiche quand la session est verrouillée ou que personne n'est devant l'ordinateur : l'alerte attend. Elle attend aussi pendant « Ne pas déranger », qui la ferait disparaître : Tiroir réessaie toutes les demi-heures. Chaque genre se coupe séparément. Dans la fenêtre, les nouveaux devis et factures restent sur l'accueil jusqu'à ce qu'ils aient été vus, et l'état de la messagerie est toujours affiché en bas à gauche.
+
+Si les notifications de Windows sont coupées, Tiroir le signale et ouvre le bon réglage. Il ne le change jamais lui-même.
 
 ## Documents lus
 
@@ -186,7 +202,7 @@ Pour 8 questions sans réponse dans les documents, il a répondu « rien trouvé
 
 Trois processus au plus, pour ne garder en mémoire que l'utile :
 
-- le **service**, toujours présent si une fréquence est choisie ;
+- le **service**, qui reste présent s'il veille en arrière-plan et s'arrête sinon avec la fenêtre, une fois tout lu ;
 - la **lecture** (PDF, OCR et recherche par le sens), arrêtée après 20 s sans travail ;
 - le **moteur d'IA**, démarré à la demande et arrêté après 2 min sans question (réglable).
 
@@ -252,7 +268,8 @@ Fabriquer l'installateur sur son ordinateur : `powershell -ExecutionPolicy Bypas
 ## Limites connues
 
 - Le nouvel Outlook et les messageries consultées dans un navigateur ne sont pas lus : on dépose l'e-mail enregistré.
-- La lecture d'Outlook et de Thunderbird a été essayée sur des boîtes fictives, pas encore sur une vraie boîte.
+- La lecture de Thunderbird a été essayée sur des boîtes fictives, pas encore sur une vraie boîte.
+- Outlook doit être ouvert pour que ses e-mails soient lus. Tiroir rappelle quand il est fermé, mais ne l'ouvre pas tout seul.
 - L'aperçu des fichiers de bureau est simplifié : il montre le texte et les tableaux, pas la mise en page.
 - Les fichiers protégés par un mot de passe ne sont pas lus.
 - Un seul utilisateur par installation.

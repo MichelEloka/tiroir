@@ -32,6 +32,7 @@ DEPART = 64 * 1024 * 1024  # première lecture d'une boîte Thunderbird : ses 64
 MESSAGE = 60 * 1024 * 1024
 MAXI = 3000  # e-mails regardés par dossier et par passage
 CLIENTS = {"outlook": "Outlook (classique)", "thunderbird": "Thunderbird"}
+COURTS = {"outlook": "Outlook", "thunderbird": "Thunderbird", "outlook-nouveau": "Nouvel Outlook"}
 
 
 class Fermee(Exception):
@@ -369,17 +370,29 @@ class Messagerie:
     def __init__(self, tiroir):
         self.t, self.fil = tiroir, None
         self.essai: str | None = None  # dernier passage, réussi ou non
-        self.message, self.recus = "", 0
+        self.message, self.recus, self.panne = "", 0, False
+        self.presentes: tuple[float, list[dict]] = (0.0, [])
         self.refus: list[str] = []  # e-mails que la messagerie n'a pas laissé copier
         self.comptes: dict[str, int] = {}
         self.complet: datetime | None = None
 
     def etat(self) -> dict:
-        return {"en_cours": bool(self.fil and self.fil.is_alive()), "message": self.message, "recus": self.recus, "dernier": self.t.base.reglages()["passages"].get("messagerie")}
+        return {"en_cours": bool(self.fil and self.fil.is_alive()), "message": self.message, "recus": self.recus, "dernier": self.t.base.reglages()["passages"].get("messagerie"), "lien": self.lien()}
+
+    def lien(self) -> dict:
+        """Tiroir est-il relié à la messagerie, là, maintenant ? La même réponse partout : menu, réglages, icône près de l'heure, rappels."""
+        c = self.t.base.reglages()["messagerie"]
+        if c["actif"]:
+            presente = outlook_ouvert() if c["client"] == "outlook" else profil_thunderbird() is not None
+            return {"etat": ("panne" if self.panne else "connectee") if presente else "fermee" if c["client"] == "outlook" else "panne", "client": c["client"], "nom": COURTS.get(c["client"], "Messagerie")}
+        if time.time() - self.presentes[0] > 60:
+            self.presentes = time.time(), clients()
+        x = next(iter(sorted(self.presentes[1], key=lambda x: not x["utilisable"])), None)
+        return {"etat": "absente" if not x else "a_connecter" if x["utilisable"] else "impossible", "client": x["id"] if x else "", "nom": COURTS[x["id"]] if x else "Messagerie"}
 
     def reprendre(self) -> None:
         """Les choix ont changé : on regarde de nouveau les derniers jours. Un e-mail déjà pris ne l'est jamais deux fois."""
-        self.essai, self.comptes, self.complet, self.message = None, {}, None, ""
+        self.essai, self.comptes, self.complet, self.message, self.panne = None, {}, None, "", False
         self.t.base.regler(passages={**self.t.base.reglages()["passages"], "messagerie": None, "boites": {}})
 
     def relever(self) -> None:
@@ -393,11 +406,12 @@ class Messagerie:
         try:
             self.refus = []
             self.recus = self.passer()
+            self.panne = False
             self.message = f"Outlook n'a pas laissé copier : {', '.join(f'« {x} »' for x in self.refus[:3])}{'…' if len(self.refus) > 3 else ''}. Il est peut-être protégé : enregistrez-en vous-même la pièce jointe dans le dossier d'entrée." if self.refus else ""
         except Fermee:
-            self.message = "Outlook est fermé. Ses e-mails seront lus dès qu'il sera ouvert."
+            self.message, self.panne = "Outlook est fermé. Ses e-mails seront lus dès qu'il sera ouvert.", False
         except Exception as e:
-            self.comptes = {}
+            self.comptes, self.panne = {}, True
             self.message = "La messagerie n'a pas répondu. Tiroir réessaiera au prochain passage."
             self.t.base.noter(None, f"Messagerie : {type(e).__name__}: {e}"[:300])
         self.fil = None

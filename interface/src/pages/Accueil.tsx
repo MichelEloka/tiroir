@@ -1,9 +1,9 @@
-import { Check, FolderInput, FolderOutput, ScanSearch, TriangleAlert } from 'lucide-react'
+import { BellOff, Check, Eye, FolderInput, FolderOutput, ScanSearch, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useLecture } from '../api'
-import { Bouton, DessinTiroir, LigneDoc, OuvrirDossier, Page, useSuivi } from '../composants'
+import { api, envoyer, useLecture } from '../api'
+import { Bouton, DessinTiroir, LienDossier, LigneDoc, OuvrirDossier, Page, Pastille, useSuivi } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { dossiersDe, echeance, euros, FORMATS, joursAvant, passage, pluriel, STATUTS } from '../format'
+import { dossiersDe, echeance, euros, FORMATS, joursAvant, nomFichier, passage, pluriel, principale, STATUTS } from '../format'
 import type { Doc } from '../types'
 
 const LIMITE = 8 // le service ne renvoie pas plus d'échéances : au-delà, le total serait faux
@@ -47,11 +47,13 @@ export function Accueil() {
       {etat.message && (
         <p className="bandeau"><TriangleAlert size={18} aria-hidden />{etat.message} <a href="#/reglages/dossiers">Choisir un autre dossier</a></p>
       )}
+      <QuestionVeille />
       <div className="accueil">
+        <Nouveaux />
         <section className="depot">
           <DessinTiroir />
           <h2>Déposez vos documents ici</h2>
-          <p>PDF, scans, photos, Word, Excel, textes ou e-mails enregistrés. Vos originaux ne bougent pas.</p>
+          <p>PDF, scans, photos, Word, Excel, textes ou e-mails enregistrés. Vos originaux ne bougent pas, les copies vont dans <LienDossier ouvrir={() => envoyer('/api/ouvrir-dossier', { lieu: 'sortie' })}>{nomFichier(principale(etat.reglages))}</LienDossier></p>
           <Bouton genre="principal" onClick={() => champ.current?.click()}>Choisir des fichiers</Bouton>
           <input
             ref={champ} type="file" multiple accept={FORMATS} hidden
@@ -112,5 +114,55 @@ export function Accueil() {
         </div>
       </div>
     </Page>
+  )
+}
+
+/** Devis et factures arrivés depuis la dernière fois. Ils restent là jusqu'à ce qu'on les ait vus. */
+function Nouveaux() {
+  const { etat, relire, tenter } = useTiroir()
+  const { n, nouveaux, windows } = etat.alertes
+  if (!n) return null
+  const reste = n - nouveaux.length
+  return (
+    <section className="carte deux-colonnes nouveaux">
+      <header>
+        <h2>{n > 1 ? 'Nouveaux devis et factures' : nouveaux[0]!.type === 'devis' ? 'Nouveau devis' : 'Nouvelle facture'}<span className="compteur" aria-hidden>{n}</span></h2>
+        <Bouton genre="discret" icone={Eye} onClick={async () => { await tenter(() => envoyer('/api/alertes/vues')); await relire() }}>J’ai vu</Bouton>
+      </header>
+      <div className="liste">
+        {nouveaux.map((d) => (
+          <LigneDoc key={d.id} doc={d} droite={
+            <span className="montant">{d.statut === 'verifier' ? <Pastille statut="verifier" /> : euros(d.net_a_payer ?? d.total_ttc)}
+              {d.suivi === 'a_payer' && d.date_echeance && <small className={joursAvant(d.date_echeance) < 0 ? 'retard' : ''}>À payer : {echeance(d.date_echeance).toLowerCase()}</small>}</span>
+          } />
+        ))}
+      </div>
+      {reste > 0 && <p className="discret">et {pluriel(reste, 'autre')}. <a href="#/documents">Voir tous les documents</a></p>}
+      {!windows && <p className="discret sans-notification"><BellOff size={16} aria-hidden />Windows ne montre pas les alertes de Tiroir : ses notifications sont coupées. <a href="#/reglages/alertes">Les remettre</a></p>}
+    </section>
+  )
+}
+
+/** Posée une seule fois, à ceux qui avaient Tiroir avant qu'il sache veiller. Revient si Windows ne le démarre plus. */
+function QuestionVeille() {
+  const { etat, relire, tenter } = useTiroir()
+  const { choix, demarre } = etat.veille
+  if (choix === 'non' || (choix === 'oui' && demarre)) return null
+  const repondre = async (veille: 'oui' | 'non') => {
+    await tenter(() => api('PUT', '/api/reglages', { veille }), veille === 'oui' ? 'Tiroir veille : son icône est près de l’heure.' : 'Tiroir ne travaillera que lorsque sa fenêtre est ouverte.')
+    await relire()
+  }
+  return (
+    <section className="question-veille">
+      <Eye size={24} aria-hidden />
+      <div>
+        <h2>{choix ? 'Tiroir ne démarre plus avec Windows' : 'Tiroir peut veiller en arrière-plan'}</h2>
+        <p>Il démarre avec Windows, sans fenêtre, surveille vos dossiers et votre messagerie, et vous prévient. Son icône reste près de l’heure.</p>
+      </div>
+      <div className="rangee">
+        <Bouton genre="principal" onClick={() => repondre('oui')}>{choix ? 'Le démarrer avec Windows' : 'Oui, veiller'}</Bouton>
+        <Bouton genre="discret" onClick={() => repondre('non')}>Non</Bouton>
+      </div>
+    </section>
   )
 }

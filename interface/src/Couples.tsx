@@ -3,10 +3,26 @@ import { useState } from 'react'
 import { envoyer } from './api'
 import { Bouton } from './composants'
 import { useTiroir } from './contexte'
-import { couples, nomsDossiers } from './format'
+import { couples, nomsDossiers, principale } from './format'
 import { ChoixDossier } from './reglagesCommuns'
 import { useSuite } from './suite'
 import type { Couple } from './types'
+
+/** Où vont les fichiers qui n'arrivent d'aucun dossier d'entrée. */
+export function SortiePrincipale({ enregistrer }: { enregistrer: (principale: string, message: string) => Promise<boolean> }) {
+  const { etat } = useTiroir()
+  const actuelle = principale(etat.reglages)
+  const suivent = couples(etat.reglages).filter((c) => c.sortie === actuelle).length
+  return (
+    <section className="couples">
+      <h2>Dossier de sortie principal</h2>
+      <p className="discret">Tous les fichiers que vous glissez dans Tiroir y sont rangés, comme ceux reçus par e-mail.{suivent > 0 && ' Si vous le changez, les dossiers d’entrée ci-dessous qui s’en servent suivront.'}</p>
+      <div className="couple">
+        <ChoixDossier nom="Dossier de sortie principal" valeur={actuelle} nuage={etat.nuage.principale} changer={(d) => void enregistrer(d, 'Les prochains fichiers glissés dans Tiroir iront dans ce dossier.')} ouvrir={() => envoyer('/api/ouvrir-dossier', { lieu: 'sortie' })} />
+      </div>
+    </section>
+  )
+}
 
 /** Autant de dossiers d'entrée que voulu, chacun avec son dossier de sortie. */
 export function Couples({ enregistrer }: { enregistrer: (liste: Couple[], message: string) => Promise<boolean> }) {
@@ -38,7 +54,6 @@ export function Couples({ enregistrer }: { enregistrer: (liste: Couple[], messag
           <ChoixDossier nom="Dossier de sortie" valeur={c.sortie} nuage={nuages[n]?.sortie} changer={(sortie) => poser(n, { sortie })} ouvrir={() => envoyer('/api/ouvrir-dossier', { lieu: 'sortie', dossier: c.sortie })} />
           {plusieurs && (
             <div className="couple-bas">
-              {n === 0 && <small>Les e-mails et les fichiers déposés dans Tiroir vont aussi dans cette sortie.</small>}
               <Bouton genre="discret" icone={X} disabled={envoi} title="Rien n’est supprimé : ni les originaux, ni les copies" onClick={() => envoyerListe(liste.filter((_, i) => i !== n), `Tiroir ne regarde plus « ${noms[n]} ». Rien n’a été supprimé.`)}>Ne plus regarder ce dossier</Bouton>
             </div>
           )}
@@ -48,13 +63,13 @@ export function Couples({ enregistrer }: { enregistrer: (liste: Couple[], messag
         <div className="couple nouveau" role="group" aria-label="Nouveau dossier d’entrée">
           <ChoixDossier direct nom="Nouveau dossier d’entrée" valeur={ajout.entree} changer={(entree) => setAjout({ ...ajout, entree })} />
           <ArrowDown className="vers" size={18} aria-hidden />
-          <ChoixDossier direct nom="Son dossier de sortie" aide="Le même que le premier, ou un autre. S’il n’existe pas, Tiroir le crée." valeur={ajout.sortie} changer={(sortie) => setAjout({ ...ajout, sortie })} />
+          <ChoixDossier direct nom="Son dossier de sortie" aide="Le principal, ou un autre. S’il n’existe pas, Tiroir le crée." valeur={ajout.sortie} changer={(sortie) => setAjout({ ...ajout, sortie })} />
           <div className="rangee">
             <Bouton genre="principal" disabled={envoi || !ajout.entree.trim() || !ajout.sortie.trim()} onClick={ajouter}>Ajouter</Bouton>
             <Bouton genre="discret" onClick={() => setAjout(null)}>Annuler</Bouton>
           </div>
         </div>
-      ) : <Bouton icone={FolderPlus} onClick={() => setAjout({ entree: '', sortie: liste[0]!.sortie })}>Ajouter un dossier d’entrée</Bouton>}
+      ) : <Bouton icone={FolderPlus} onClick={() => setAjout({ entree: '', sortie: principale(etat.reglages) })}>Ajouter un dossier d’entrée</Bouton>}
     </section>
   )
 }

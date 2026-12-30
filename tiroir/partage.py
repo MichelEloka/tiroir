@@ -11,6 +11,7 @@ from datetime import date
 
 from . import nommage
 from .categories import BASE, propre
+from .recit import enumerer
 
 FORMAT = 1
 IA = ("usage", "repos", "resumes", "reponses")
@@ -19,7 +20,7 @@ NOMS = {
     "nom": "Nom des fichiers et rangement", "regles": "Règles", "categories": "Catégories", "messagerie": "E-mails à prendre", "mes_noms": "Vos noms",
     "rythme": "Fréquence et alertes", "assistant": "Assistant", "affichage": "Affichage",
 }
-SIMPLES = {"nom": ("modele",), "rythme": ("frequence", "alerte_jours"), "affichage": ("theme", "affichage", "noms")}  # réglages repris tels quels
+SIMPLES = {"nom": ("modele",), "rythme": ("frequence", "alertes", "alerte_jours"), "affichage": ("theme", "affichage", "noms")}  # réglages repris tels quels
 EXEMPLE = {
     "type": "facture", "date_document": "2026-12-15", "emetteur": "Fournisseur A", "numero": "F2451",
     "objet": "Entretien chaudière", "total_ttc": 248.4, "date_echeance": "2027-01-14",
@@ -132,7 +133,9 @@ def decrire(groupes: dict, prets: dict, regles_: list[dict]) -> list[dict]:
         if g == "mes_noms":
             return _suite([str(n) for n in groupes[g]])
         if g == "rythme":
-            return f"{_rythme(prets['frequence'])}, alerte {prets['alerte_jours']} jours avant une échéance"
+            a = prets["alertes"]
+            quoi = [*(["à l'arrivée d'un devis ou d'une facture"] if a["documents"] else []), *([f"{prets['alerte_jours']} jours avant une échéance"] if a["echeances"] else []), *(["si une source se déconnecte"] if a["sources"] else [])]
+            return f"{_rythme(prets['frequence'])}, " + (f"alerte {enumerer(quoi)}" if quoi else "sans alerte")
         if g == "assistant":
             return f"Réponses {'développées' if prets['ia']['reponses'] == 'developpees' else 'courtes'}, {'un' if prets['ia']['resumes'] else 'sans'} résumé par document"
         return {"auto": "Couleurs de Windows", "clair": "Thème clair", "sombre": "Thème sombre"}[prets["theme"]] + (", noms d'origine" if prets["noms"] == "origine" else "")

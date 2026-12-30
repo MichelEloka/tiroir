@@ -80,7 +80,7 @@ def test_parcours_complet_dans_le_navigateur():
         page.get_by_role("button", name="Ouvrir Tiroir").click()
         page.get_by_role("heading", name="2 nouveaux documents dans le dossier d’entrée").wait_for()
         page.get_by_role("button", name="Analyser maintenant").click()
-        page.locator(".compteur", has_text="1").wait_for(timeout=20000)
+        page.locator(".compteur[aria-label='1 à vérifier']").wait_for(timeout=20000)
 
         page.get_by_role("link", name="À vérifier").click()
         page.get_by_label("Expéditeur").fill("Camille Exemple")

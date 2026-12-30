@@ -163,3 +163,45 @@ def test_l_assistant_dit_d_ou_vient_un_document(t, trois):
     seul = {**t.base.reglages(), "entree": t.base.reglages()["autres"][0]["entree"], "sortie": t.base.reglages()["autres"][0]["sortie"], "autres": []}
     dit = provenance(d, seul)
     assert "arrivé dans" not in dit and "rangé dans Factures › 2026" in dit
+
+
+# --------------------------------------------------------------------------- sortie principale
+
+
+def test_les_fichiers_glisses_vont_dans_la_sortie_principale(s, t, trois, tmp_path):  # noqa: F811
+    r, e = appel(s, "PUT", "/api/reglages", {"principale": str(tmp_path / "Principal")})
+    assert r.status == 200 and (tmp_path / "Principal").is_dir() and e["reglages"]["autres"][0]["sortie"] == str(tmp_path / "classement atelier")
+    appel(s, "PUT", "/api/reglages", {"sortie": str(tmp_path / "sortie")})  # le premier dossier reprend la sienne
+    trois("entree/a.pdf"), trois("atelier/b.pdf", contenu=AUTRE)
+    t.lecteur.contenu["x.pdf"] = URGENTE
+    assert appel(s, "POST", "/api/import?nom=x.pdf", b"facture" * 9)[0].status == 200
+    docs = traiter(t)
+    assert len(fichiers(tmp_path / "sortie")) == len(fichiers(tmp_path / "classement atelier")) == len(fichiers(tmp_path / "Principal")) == 1
+    glisse = next(d for d in docs if d["origine"] == "x.pdf")
+    assert Path(glisse["racine"]) == tmp_path / "Principal"
+    assert dossiers.situer(Path(glisse["sortie"]).parent, t.base.reglages()) == "Principal › Factures › 2026"
+
+
+def test_les_dossiers_qui_partagent_la_sortie_principale_la_suivent(s, t, trois, tmp_path):  # noqa: F811
+    nouvelle = str(tmp_path / "Disque neuf")
+    appel(s, "PUT", "/api/reglages", {"autres": [*t.base.reglages()["autres"], {"entree": str(tmp_path / "scans 2"), "sortie": str(tmp_path / "sortie")}]})
+    r = appel(s, "PUT", "/api/reglages", {"principale": nouvelle})[1]["reglages"]
+    assert r["sortie"] == r["principale"] == r["autres"][2]["sortie"] == nouvelle and r["autres"][0]["sortie"] == str(tmp_path / "classement atelier")
+    r = appel(s, "PUT", "/api/reglages", {"sortie": str(tmp_path / "à part")})[1]["reglages"]  # l'inverse n'est pas vrai
+    assert r["principale"] == nouvelle
+
+
+def test_sortie_principale_refusee(s, t, trois, tmp_path):  # noqa: F811
+    for mauvaise in ("", "Classés", str(tmp_path)):  # le dernier contient les dossiers d'entrée
+        r, e = appel(s, "PUT", "/api/reglages", {"principale": mauvaise})
+        assert r.status == 400 and "sortie" in e["erreur"], mauvaise
+    r, e = appel(s, "PUT", "/api/reglages", {"principale": str(tmp_path / "Principal")})
+    assert appel(s, "PUT", "/api/reglages", {"entree": str(tmp_path / "Principal" / "scans")})[0].status == 400
+
+
+def test_premier_lancement_une_seule_sortie(s, t, tmp_path):  # noqa: F811
+    t.base.regler(pret=False, entree="", sortie="")
+    for sortie in ("un", "deux"):  # l'utilisateur revient en arrière et change d'avis
+        appel(s, "PUT", "/api/reglages", {"entree": str(tmp_path / "e"), "sortie": str(tmp_path / sortie)})
+    r = appel(s, "PUT", "/api/reglages", {"entree": str(tmp_path / "e"), "sortie": str(tmp_path / "deux"), "pret": True})[1]["reglages"]
+    assert r["principale"] == r["sortie"] == str(tmp_path / "deux")

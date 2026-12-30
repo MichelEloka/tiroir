@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
-import { dateCourte, echeance, joursAvant, lireMontant, nomsDossiers, passage, pluriel, taille, maintenantIso, periode } from './format'
+import { dateCourte, dossiersDe, echeance, heureCourte, joursAvant, lireMontant, nomsDossiers, passage, pluriel, taille, maintenantIso, periode } from './format'
 import { graduations } from './graphiques'
 import { champsVisibles } from './pages/Fiche'
+import type { Reglages } from './types'
 
 const J = new Date(2026, 11, 30, 12)
 
@@ -40,4 +41,14 @@ test('conversations classées par période', () => {
 test('noms courts des dossiers, distincts', () => {
   expect(nomsDossiers(['C:\\Scans', 'D:\\Paul\\Reçus\\', 'D:\\Anna\\reçus', 'E:\\'])).toEqual(['Scans', 'Paul › Reçus', 'Anna › reçus', 'E:'])
   expect(nomsDossiers(['C:\\Scans'])).toEqual(['Scans'])
+})
+test('heure de la dernière lecture : le jour seul, dès le lendemain', () => {
+  expect(heureCourte('2026-12-30T09:05:12', J)).toBe('à 09:05')
+  expect(heureCourte('2026-12-29T23:59:00', J)).toBe('le 29 déc.')
+})
+test('le dossier principal compte parmi les dossiers de sortie, une seule fois', () => {
+  const r = { principale: '', entree: 'C:\\A', sortie: 'C:\\S', autres: [{ entree: 'C:\\B', sortie: 'C:\\T' }] } as unknown as Reglages
+  expect(dossiersDe(r, 'sortie')).toEqual(['C:\\S', 'C:\\T'])
+  expect(dossiersDe({ ...r, principale: 'C:\\T' }, 'sortie')).toEqual(['C:\\T', 'C:\\S'])
+  expect(dossiersDe({ ...r, principale: 'C:\\P' }, 'entree')).toEqual(['C:\\A', 'C:\\B'])
 })

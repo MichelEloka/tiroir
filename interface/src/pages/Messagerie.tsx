@@ -1,12 +1,13 @@
-import { Check, CircleQuestionMark, FolderInput, MailPlus, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, CircleQuestionMark, FolderInput, MailOpen, MailPlus, Plus, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, envoyer, useLecture } from '../api'
 import { Bouton, Choix, Dialogue, Interrupteur, OuvrirDossier } from '../composants'
 import { useTiroir } from '../contexte'
 import { moment, pluriel } from '../format'
 import { ChoixFrequence } from '../reglagesCommuns'
-import type { FiltreMail, Messagerie as M, ReglagesMessagerie } from '../types'
+import type { FiltreMail, Lien, Messagerie as M, ReglagesMessagerie } from '../types'
 
+const LIENS: Partial<Record<Lien['etat'], string>> = { connectee: 'Connecté', fermee: 'Fermé', panne: 'Ne répond plus' }
 const VIDE: FiltreMail = { expediteur: '', titre: '' }
 
 /** Lecture de la messagerie déjà installée. Rien n'est modifié dans la boîte aux lettres. */
@@ -32,7 +33,7 @@ export function Messagerie() {
             return (
               <li key={c.id} className={actif ? 'actif' : c.utilisable ? '' : 'impossible'}>
                 <div>
-                  <strong>{c.nom}</strong>
+                  <strong>{c.nom}{actif && <span className={`etat-lien ${suivi.lien.etat}`}>{LIENS[suivi.lien.etat]}</span>}</strong>
                   <small>{!c.utilisable ? 'Microsoft ne laisse aucun programme de l’ordinateur le lire. Faites glisser l’e-mail jusqu’au dossier d’entrée : Tiroir le prendra.'
                     : c.id === 'outlook' ? 'Lu quand Outlook est ouvert. Tiroir ne l’ouvre jamais lui-même.' : 'Lu même quand Thunderbird est fermé.'}</small>
                 </div>
@@ -50,7 +51,10 @@ export function Messagerie() {
           <h2>Dernière lecture</h2>
           {suivi.message ? <p className="bandeau">{suivi.message}</p>
             : <p>{suivi.en_cours ? 'Lecture en cours…' : suivi.dernier ? `${moment(suivi.dernier)}. ${suivi.recus ? `${pluriel(suivi.recus, 'document reçu', 'documents reçus')}.` : 'Rien de nouveau.'}` : 'Pas encore faite.'}</p>}
-          <Bouton icone={RefreshCw} disabled={suivi.en_cours} onClick={() => tenter(() => envoyer('/api/messagerie/relever'))}>Lire maintenant</Bouton>
+          <div className="rangee">
+            {suivi.lien.etat === 'fermee' && <Bouton genre="principal" icone={MailOpen} onClick={() => tenter(() => envoyer('/api/messagerie/ouvrir'))}>Ouvrir Outlook</Bouton>}
+            <Bouton icone={RefreshCw} disabled={suivi.en_cours} onClick={() => tenter(() => envoyer('/api/messagerie/relever'))}>Lire maintenant</Bouton>
+          </div>
         </section>
         <Filtres key={JSON.stringify([r.surveiller, r.filtres])} r={r} changer={changer} />
         <section>

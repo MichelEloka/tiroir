@@ -62,6 +62,16 @@ def lancer(commande: list[str], **options) -> subprocess.Popen:
     return p
 
 
+def passer_devant(fenetre: int) -> None:
+    """Rouvre la fenêtre si elle est réduite, puis la met devant les autres."""
+    import ctypes
+
+    u, f = ctypes.windll.user32, ctypes.c_void_p(fenetre)
+    if u.IsIconic(f):
+        u.ShowWindow(f, 9)  # SW_RESTORE
+    u.SetForegroundWindow(f)
+
+
 def commande_python(module: str) -> list[str]:
     """Même programme, autre rôle. Fonctionne aussi une fois l'application empaquetée."""
     if getattr(sys, "frozen", False):
@@ -120,6 +130,17 @@ def inactivite() -> float:
     return ((ctypes.windll.kernel32.GetTickCount() - g.quand) & 0xFFFFFFFF) / 1000
 
 
+def quelqu_un(delai: float = 120) -> bool:
+    """Quelqu'un est devant l'ordinateur, sans présentation, jeu ni vidéo en plein écran : une alerte sera vue sans déranger."""
+    if not WINDOWS:
+        return True
+    import ctypes
+
+    etat = ctypes.c_int()
+    occupe = ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(etat)) == 0 and etat.value in (1, 2, 3, 4)
+    return not occupe and inactivite() < delai
+
+
 def sur_secteur() -> bool:
     b = psutil.sensors_battery()
     return b is None or bool(b.power_plugged)
@@ -130,6 +151,17 @@ def ouvrir(chemin: Path) -> None:
         os.startfile(chemin)
     else:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(chemin)])
+
+
+def parametres_notifications() -> None:
+    if WINDOWS:
+        os.startfile("ms-settings:notifications")
+
+
+def ouvrir_outlook() -> None:
+    """Seulement quand l'utilisateur le demande. Windows sait où Outlook est installé."""
+    if WINDOWS:
+        os.startfile("outlook.exe")
 
 
 def montrer(chemin: Path) -> None:
@@ -171,6 +203,10 @@ NOM_DEMARRAGE = Path(os.environ.get("TIROIR_DONNEES") or "Tiroir").name  # une c
 
 def demarrage_auto(actif: bool | None = None) -> bool:
     """Lit ou change le lancement de Tiroir à l'ouverture de la session (utilisateur seul)."""
+    if f := os.environ.get("TIROIR_DEMARRAGE"):  # pour les essais : ce fichier tient lieu de registre
+        if actif is not None:
+            Path(f).write_text(str(actif), "utf-8")
+        return Path(f).exists() and Path(f).read_text("utf-8") == "True"
     if not WINDOWS:
         return False
     import winreg
