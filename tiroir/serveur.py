@@ -323,19 +323,25 @@ class Actions:
     # ---- IA
 
     def modeles(self, req) -> list:
-        return self.t.ia.modeles()
+        res = self.t.ia.modeles()
+        self.t.ia.adapter(res)
+        return res
 
     def connecter(self, req) -> dict:
-        c = req.json()
-        if not any(m["moteur"] == c.get("moteur") and m["modele"] == c.get("modele") for m in self.t.ia.modeles()):
+        """Avec un modèle : le choix de l'utilisateur. Sans modèle : Tiroir choisit."""
+        c, modeles = req.json(), self.t.ia.modeles()
+        voulu = {x: c.get(x) for x in ("moteur", "modele")} if c.get("modele") else {}
+        if voulu and not any(m["moteur"] == voulu["moteur"] and m["modele"] == voulu["modele"] for m in modeles):
             raise Refus(404, "Ce modèle n'est pas disponible sur cet ordinateur.")
-        self.t.ia.eteindre()
-        self.t.base.regler(ia={**self.t.base.reglages()["ia"], "connectee": True, "moteur": c["moteur"], "modele": c["modele"]})
+        if voulu:
+            self.t.ia.eteindre()
+        self.t.ia.regler(connectee=True, auto=not voulu, **voulu)
+        self.t.ia.adapter(modeles)
         self.t.prevenir()
         return self.etat(req)
 
     def deconnecter(self, req) -> dict:
-        self.t.base.regler(ia={**self.t.base.reglages()["ia"], "connectee": False})
+        self.t.ia.regler(connectee=False)
         threading.Thread(target=self.t.ia.eteindre, daemon=True).start()  # attend la fin d'une réponse en cours
         self.t.base.ecrire("UPDATE documents SET statut='attente' WHERE statut='attente_ia'")
         self.t.reveil.set()

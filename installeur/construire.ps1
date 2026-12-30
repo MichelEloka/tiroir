@@ -1,7 +1,8 @@
 ﻿# Fabrique installeur\Tiroir-Installation-<version>.exe
 #   Le numéro de version se change dans tiroir\__init__.py.
+#   -Modele fichier.gguf : livre l'IA avec l'application (moins de 1,8 Go, limite de NSIS). Tiroir s'y connecte seul.
 #   -SansInterface : ne recompile pas l'interface React
-param([switch]$SansInterface, [string]$Version)
+param([string]$Modele, [switch]$SansInterface, [string]$Version)
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $ici = $PSScriptRoot; $racine = Split-Path $ici
@@ -35,7 +36,13 @@ Copy-Item "$racine\moteur" "$source\moteur" -Recurse
 & $python "$ici\licences.py" "$source\LICENCES.txt"; Test-Etape 'licences'
 & $python "$ici\verifier_dll.py" "$source\_internal" "$source\moteur"; Test-Etape 'il manque des bibliothèques'
 '4/4 Installateur'
-$sortie = Join-Path $ici "Tiroir-Installation-$Version.exe"
-& $nsis /V2 /WX /INPUTCHARSET UTF8 "/DVERSION=$Version" "/DSOURCE=$source" "/DSORTIE=$sortie" "$ici\tiroir.nsi"; Test-Etape 'NSIS'
+$options = @(); $suffixe = ''
+if ($Modele) {
+  $Modele = (Resolve-Path $Modele).Path
+  if ((Get-Item $Modele).Length -gt 1.8GB) { throw 'Modèle trop gros pour un seul fichier d''installation (1,8 Go au plus).' }
+  $options += "/DMODELE=$Modele"; $suffixe = '-avec-IA'
+}
+$sortie = Join-Path $ici "Tiroir-Installation-$Version$suffixe.exe"
+& $nsis /V2 /WX /INPUTCHARSET UTF8 "/DVERSION=$Version" "/DSOURCE=$source" "/DSORTIE=$sortie" @options "$ici\tiroir.nsi"; Test-Etape 'NSIS'
 '{0} : {1:N0} Mo' -f $sortie, ((Get-Item $sortie).Length / 1MB)
 "SHA-256 : $((Get-FileHash $sortie -Algorithm SHA256).Hash)"

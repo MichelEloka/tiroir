@@ -73,7 +73,7 @@ export function Assistant() {
   }
 
   return (
-    <Page titre="Assistant" sous={etat.ia.etat === 'deconnectee' ? <>Je retrouve et j’additionne vos documents sans IA. <a href="#/reglages/ia">Connecter l’IA locale</a> pour les questions ouvertes.</> : 'Vos questions et vos documents restent sur cet ordinateur.'}
+    <Page titre="Assistant" sous={etat.ia.etat === 'deconnectee' || etat.ia.etat === 'absente' ? <>Je retrouve et j’additionne vos documents sans IA. <a href="#/reglages/ia">{etat.ia.etat === 'absente' ? 'Ajouter un modèle d’IA' : 'Connecter l’IA locale'}</a> pour les questions ouvertes.</> : 'Vos questions et vos documents restent sur cet ordinateur.'}
       actions={!!messages?.length && <Bouton genre="discret" icone={Trash2} onClick={() => tenter(async () => { await api('DELETE', '/api/messages'); setMessages([]) })}>Effacer la conversation</Bouton>}>
       <div className="conversation">
         <div className="fil" aria-live="polite">

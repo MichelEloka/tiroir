@@ -1,4 +1,5 @@
-; Installateur de Tiroir. Construit par construire.ps1, qui fournit VERSION, SOURCE et SORTIE.
+; Installateur de Tiroir. Construit par construire.ps1, qui fournit VERSION, SOURCE et SORTIE,
+; et MODELE si le modèle d'IA est livré avec. RAPIDE sert aux essais : sans compression, et à côté du vrai Tiroir.
 ;
 ; Principes :
 ; - installation pour l'utilisateur seul, donc sans mot de passe administrateur ;
@@ -9,10 +10,16 @@
 ; Sans fenêtre : /S, et /D=dossier en dernier. Désinstallation : /S, et /DONNEES pour effacer aussi les réglages.
 
 Unicode true
-!ifdef RAPIDE ; pour les essais
+!ifdef RAPIDE
+  !define ID "TiroirEssai"
   SetCompress off
 !else
+  !define ID "Tiroir"
+!ifdef MODELE ; le modèle ne se compresse pas : il lui faut une compression fichier par fichier
+  SetCompressor lzma
+!else
   SetCompressor /SOLID lzma
+!endif
   SetCompressorDictSize 64
 !endif
 ManifestDPIAware true
@@ -29,12 +36,12 @@ BrandingText "Tiroir ${VERSION}"
 !include FileFunc.nsh
 !include nsDialogs.nsh
 
-!define FICHE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tiroir"
+!define FICHE "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}"
 !define DEMARRAGE "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "Tiroir"
 OutFile "${SORTIE}"
-InstallDir "$LOCALAPPDATA\Programs\Tiroir"
+InstallDir "$LOCALAPPDATA\Programs\${ID}"
 InstallDirRegKey HKCU "${FICHE}" "InstallLocation"
 
 VIProductVersion "${VERSION}.0"
@@ -136,7 +143,7 @@ Function FinMiseAJour
 FunctionEnd
 
 Function IconeBureau
-  CreateShortcut "$DESKTOP\Tiroir.lnk" "$INSTDIR\Tiroir.exe"
+  CreateShortcut "$DESKTOP\${ID}.lnk" "$INSTDIR\Tiroir.exe"
 FunctionEnd
 
 ; Met de côté un élément de l'ancienne version. Échoue s'il est encore utilisé, avant d'avoir rien abîmé.
@@ -190,10 +197,19 @@ Section "Tiroir"
 
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
+!ifdef MODELE
+  DetailPrint "Installation de l'IA locale..."
+  Delete "$INSTDIR\modeles\*.gguf" ; celui d'une version précédente
+  SetOutPath "$INSTDIR\modeles"
+  SetCompress off
+  File "${MODELE}"
+  SetCompress auto
+  SetOutPath "$INSTDIR"
+!endif
   RMDir /r "$INSTDIR\ancienne-version"
 
   WriteUninstaller "$INSTDIR\Désinstaller Tiroir.exe"
-  CreateShortcut "$SMPROGRAMS\Tiroir.lnk" "$INSTDIR\Tiroir.exe"
+  CreateShortcut "$SMPROGRAMS\${ID}.lnk" "$INSTDIR\Tiroir.exe"
 
   ; fiche dans Paramètres > Applications
   WriteRegStr HKCU "${FICHE}" "DisplayName" "Tiroir"
@@ -210,7 +226,7 @@ Section "Tiroir"
   WriteRegDWORD HKCU "${FICHE}" "EstimatedSize" "$0"
 
   ; Tiroir démarrait avec Windows : il reprend son travail sans attendre la prochaine session
-  ReadRegStr $0 HKCU "${DEMARRAGE}" "Tiroir"
+  ReadRegStr $0 HKCU "${DEMARRAGE}" "${ID}"
   ${If} $0 == '"$INSTDIR\Tiroir.exe" --role=service'
     Exec $0
   ${EndIf}
@@ -263,16 +279,18 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENCES.txt"
   RMDir /r "$INSTDIR\_internal"
   RMDir /r "$INSTDIR\moteur"
+  Delete "$INSTDIR\modeles\*.gguf"
+  RMDir "$INSTDIR\modeles"
   RMDir /r "$INSTDIR\ancienne-version"
   Delete "$INSTDIR\Désinstaller Tiroir.exe"
   RMDir "$INSTDIR"
 
-  Delete "$SMPROGRAMS\Tiroir.lnk"
-  Delete "$DESKTOP\Tiroir.lnk"
+  Delete "$SMPROGRAMS\${ID}.lnk"
+  Delete "$DESKTOP\${ID}.lnk"
   DeleteRegKey HKCU "${FICHE}"
 
   ${If} $Effacer == 1
     DetailPrint "Effacement des réglages..."
-    RMDir /r "$LOCALAPPDATA\Tiroir"
+    RMDir /r "$LOCALAPPDATA\${ID}"
   ${EndIf}
 SectionEnd

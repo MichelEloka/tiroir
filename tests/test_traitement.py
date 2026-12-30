@@ -127,7 +127,7 @@ def brancher(t, monkeypatch):
     def _brancher(reponse, usage="econome"):
         f = IaFactice(reponse)
         monkeypatch.setattr(mod_ia, "extraire", f)
-        t.base.regler(ia={"connectee": True, "moteur": "ollama", "modele": "essai", "usage": usage, "repos": 60, "carte_graphique": False})
+        t.base.regler(ia={"connectee": True, "auto": False, "moteur": "ollama", "modele": "essai", "usage": usage, "repos": 60, "carte_graphique": False})
         t.ia.dernier_usage = 0
         return f
 

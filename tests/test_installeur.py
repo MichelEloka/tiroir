@@ -1,13 +1,11 @@
 """Vie complète de la version installée : installation, mise à jour, désinstallation.
 
-Cet essai installe vraiment Tiroir pour l'utilisateur courant, puis le retire. Il ne tourne que si on le demande :
-  $env:TIROIR_INSTALLEUR = "installeur\\Tiroir-Installation-0.1.0.exe"; pytest tests\\test_installeur.py
-et refuse de toucher à un Tiroir déjà installé ou déjà utilisé.
+Il installe vraiment une copie nommée « TiroirEssai », puis la retire. Le Tiroir de l'utilisateur n'est pas touché.
+Après installeur\\construire.ps1 :  $env:TIROIR_INSTALLEUR = "1"; pytest tests\\test_installeur.py
 """
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import time
@@ -19,13 +17,15 @@ import pytest
 from navigateur import RACINE
 from test_reel import api, attendre
 
+from tiroir import __version__
+
 INSTALLEUR = os.environ.get("TIROIR_INSTALLEUR")
-FICHE = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tiroir"
+FICHE = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TiroirEssai"
 DEMARRAGE = r"Software\Microsoft\Windows\CurrentVersion\Run"
-DONNEES = Path(os.environ.get("LOCALAPPDATA", ".")) / "Tiroir"
-MENU = Path(os.environ.get("APPDATA", ".")) / "Microsoft/Windows/Start Menu/Programs/Tiroir.lnk"
+DONNEES = Path(os.environ.get("LOCALAPPDATA", ".")) / "TiroirEssai"
+MENU = Path(os.environ.get("APPDATA", ".")) / "Microsoft/Windows/Start Menu/Programs/TiroirEssai.lnk"
 # comme chez le client : ni Python ni outils dans le PATH
-PROPRE = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "TIROIR", "VIRTUAL"))} | {"PATH": rf"{os.environ.get('SystemRoot')}\System32"}
+PROPRE = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "TIROIR", "VIRTUAL"))} | {"PATH": rf"{os.environ.get('SystemRoot')}\System32", "TIROIR_DONNEES": str(DONNEES)}
 
 pytestmark = pytest.mark.skipif(not INSTALLEUR, reason="TIROIR_INSTALLEUR n'est pas défini")
 
@@ -42,11 +42,11 @@ def installer(fichier, dossier=None):
     return subprocess.run(f'"{fichier}" /S' + (f" /D={dossier}" if dossier else ""), env=PROPRE, timeout=100).returncode
 
 
-def autre_version(version, sortie):
-    """Même contenu sous un autre numéro, sans compression pour aller vite."""
+def fabriquer(version, sortie, modele=None):
+    """Installateur d'essai, sans compression pour aller vite."""
     ici = RACINE / "installeur"
     subprocess.run([ici / "construction/nsis/nsis-3.13/makensis.exe", "/V1", "/INPUTCHARSET", "UTF8", "/DRAPIDE", f"/DVERSION={version}",
-                    f"/DSOURCE={ici / 'construction/Tiroir'}", f"/DSORTIE={sortie}", ici / "tiroir.nsi"], check=True, timeout=100)
+                    f"/DSOURCE={ici / 'construction/Tiroir'}", f"/DSORTIE={sortie}", *([f"/DMODELE={modele}"] if modele else []), ici / "tiroir.nsi"], check=True, timeout=100)
     return sortie
 
 
@@ -61,19 +61,23 @@ def lancer_service(exe):
 
 
 def test_installer_mettre_a_jour_desinstaller(tmp_path):
-    assert registre(FICHE, "DisplayVersion") is None and not DONNEES.exists() and registre(DEMARRAGE, "Tiroir") is None, "Tiroir est déjà utilisé sur ce PC"
-    actuelle = re.search(r"(\d+\.\d+\.\d+)", Path(INSTALLEUR).name)[1]
+    assert registre(FICHE, "DisplayVersion") is None and not DONNEES.exists() and registre(DEMARRAGE, "TiroirEssai") is None, "un essai précédent a laissé des traces"
+    actuelle, faux = __version__, tmp_path / "petit-modele.gguf"
+    faux.write_bytes(b"GGUF" + bytes(2_000_000))
+    premiere = fabriquer(actuelle, tmp_path / "premiere.exe", faux)
     dossier = tmp_path / "Dossier été" / "Tiroir"
     exe, entree, sortie = dossier / "Tiroir.exe", tmp_path / "entrée", tmp_path / "sortie"
     entree.mkdir()
     try:
         # première installation
-        assert installer(Path(INSTALLEUR).resolve(), dossier) == 0
+        assert installer(premiere, dossier) == 0
         assert exe.exists() and (dossier / "LICENCES.txt").exists() and MENU.exists() and registre(FICHE, "DisplayVersion") == actuelle
         (dossier / "notes personnelles.txt").write_text("à garder")
 
         # utilisation
         i = lancer_service(exe)
+        ia = attendre(lambda: (e := api(i, "GET", "/api/etat")["ia"])["etat"] != "absente" and e)
+        assert (ia["etat"], ia["modele"]) == ("veille", faux.name), "l'IA livrée doit se connecter seule"
         shutil.copy(RACINE / "exemples/scan_0021.jpg", entree)
         os.utime(entree / "scan_0021.jpg", (time.time() - 60,) * 2)
         api(i, "PUT", "/api/reglages", dict(entree=str(entree), sortie=str(sortie), frequence=dict(mode="jour", heure="20:00", jour=0), pret=True))
@@ -84,21 +88,22 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
         assert len(range_) == 1
 
         # mise à jour pendant que Tiroir tourne : il est fermé, remplacé, puis relancé
-        suivante = autre_version("9.0.0", tmp_path / "suivante.exe")
+        suivante = fabriquer("9.0.0", tmp_path / "suivante.exe")
         ancien = psutil.Process(i["pid"])
         assert installer(suivante) == 0
         assert not ancien.is_running() and registre(FICHE, "DisplayVersion") == "9.0.0" and registre(FICHE, "InstallLocation") == str(dossier)
         i = attendre(lambda: (DONNEES / "service.json").exists() and infos(), 20)
         assert i["pid"] != ancien.pid and Path(psutil.Process(i["pid"]).exe()) == exe
         assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1, "l'historique doit survivre à la mise à jour"
+        assert (dossier / "modeles" / faux.name).exists() and api(i, "GET", "/api/etat")["ia"]["modele"] == faux.name, "une mise à jour sans modèle garde l'IA"
         assert not (dossier / "ancienne-version").exists()
 
         # retour en arrière refusé
-        assert installer(Path(INSTALLEUR).resolve()) == 2 and registre(FICHE, "DisplayVersion") == "9.0.0"
+        assert installer(premiere) == 2 and registre(FICHE, "DisplayVersion") == "9.0.0"
 
         # fichier bloqué par un autre programme : rien n'est changé et Tiroir marche encore
         with open(dossier / "_internal/tiroir/icone.ico", "rb"):
-            assert installer(autre_version("9.1.0", tmp_path / "bloquee.exe")) == 4
+            assert installer(fabriquer("9.1.0", tmp_path / "bloquee.exe")) == 4
         assert registre(FICHE, "DisplayVersion") == "9.0.0" and not (dossier / "ancienne-version").exists()
         (DONNEES / "service.json").unlink(missing_ok=True)
         i = lancer_service(exe)
@@ -116,7 +121,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
         service = psutil.Process(i["pid"])
         subprocess.run([dossier / "Désinstaller Tiroir.exe", "/S"], env=PROPRE, timeout=60)
         attendre(lambda: registre(FICHE, "DisplayVersion") is None and not exe.exists() and not (dossier / "Désinstaller Tiroir.exe").exists(), 30)
-        assert not service.is_running() and not MENU.exists() and registre(DEMARRAGE, "Tiroir") is None
+        assert not service.is_running() and not MENU.exists() and registre(DEMARRAGE, "TiroirEssai") is None
         assert [f.name for f in dossier.iterdir()] == ["notes personnelles.txt"]
         assert (DONNEES / "tiroir.db").exists() and range_[0].exists() and (entree / "scan_0021.jpg").exists()
 
@@ -132,7 +137,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
             if p.info["exe"] and Path(p.info["exe"]).is_relative_to(tmp_path):
                 p.kill()
         time.sleep(0.5)
-        for cle, nom in ((FICHE, None), (DEMARRAGE, "Tiroir")):
+        for cle, nom in ((FICHE, None), (DEMARRAGE, "TiroirEssai")):
             try:
                 if nom is None:
                     winreg.DeleteKey(winreg.HKEY_CURRENT_USER, cle)

@@ -44,7 +44,7 @@ def test_conversion_avec_sauvegarde(ancienne, monkeypatch):
     b = Base(ancienne)
     assert b.document(1)["note"] == "ok"
     b.fermer()
-    copie, = ancienne.parent.glob("*-sauvegarde-v*.db")
+    copie = max(ancienne.parent.glob("*-sauvegarde-v*.db"))
     c = sqlite3.connect(copie)
     assert c.execute("SELECT emetteur FROM documents").fetchall() == [("Papeterie Fictive",)]
     c.close()
@@ -103,3 +103,18 @@ def test_desinstaller_ne_retire_que_son_demarrage(monkeypatch):
     systeme.oublier_demarrage()
     assert systeme.demarrage_auto()
     winreg.DeleteKey(winreg.HKEY_CURRENT_USER, systeme.CLE_DEMARRAGE)
+
+
+@pytest.mark.parametrize("avant, connectee, auto", [
+    ({"connectee": False, "modele": ""}, True, True),          # jamais réglée en 0.1.0 : elle se connecte seule
+    ({"connectee": True, "modele": "choisi"}, True, False),    # choisie à la main : inchangée
+    ({"connectee": False, "modele": "choisi"}, False, False),  # coupée exprès : elle le reste
+])
+def test_l_ia_apres_la_mise_a_jour(ancienne, avant, connectee, auto):
+    c = sqlite3.connect(ancienne)
+    c.execute("INSERT INTO reglages VALUES('ia',?)", (json.dumps({"moteur": "", "usage": "econome", **avant}),))
+    c.commit(), c.close()
+    b = Base(ancienne)
+    ia = b.reglages()["ia"]
+    assert (ia["connectee"], ia["auto"], ia["modele"]) == (connectee, auto, avant["modele"])
+    b.fermer()

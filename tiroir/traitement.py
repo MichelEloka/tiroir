@@ -42,7 +42,10 @@ class Tiroir:
         self.reveil, self.fin = threading.Event(), threading.Event()
         self.rangement = threading.RLock()
         self.lecteur = Lecteur()
-        self.ia = mod_ia.Ia(dossier, lambda: self.base.reglages()["ia"], self.coeurs, self.prevenir)
+        self.ia = mod_ia.Ia(
+            dossier, lambda: self.base.reglages()["ia"], self.coeurs, self.prevenir,
+            lambda **v: self.base.regler(ia={**self.base.reglages()["ia"], **v}),
+        )
         self.passage_force = False
         self.prochain: datetime | None = None
         self.message_dossier = ""
@@ -69,6 +72,7 @@ class Tiroir:
 
     def _boucle(self) -> None:
         inactif_depuis = time.time()
+        self.ia.adapter()
         while not self.fin.is_set():
             self.reveil.clear()
             if self._passage_du():
@@ -129,6 +133,7 @@ class Tiroir:
 
     def analyser_dossier(self) -> int:
         self.passage_force = False
+        self.ia.adapter()
         r = self.base.reglages()
         self.base.regler(dernier_passage=maintenant())
         self.prochain = prochain_passage(r["frequence"], maintenant())
@@ -244,7 +249,7 @@ class Tiroir:
     def _conclure(self, ident: int, champs: dict[str, regles.Champ], ia_possible: bool) -> None:
         r = self.base.reglages()
         doutes = regles.a_verifier(champs)
-        if ia_possible and r["ia"]["connectee"] and (doutes or r["ia"]["usage"] == "toujours"):
+        if ia_possible and self.ia.disponible() and (doutes or r["ia"]["usage"] == "toujours"):
             statut = "attente_ia"
         else:
             jumeau = self._semblable(ident, champs)

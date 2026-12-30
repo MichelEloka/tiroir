@@ -218,7 +218,9 @@ def repondre(base: Base, ia: Ia, question: str, joints: list[int]) -> Iterator[d
     emetteurs = [r["emetteur"] for r in base.lire("SELECT DISTINCT emetteur FROM documents WHERE emetteur IS NOT NULL AND statut<>'ignore'")]
     c = comprendre(question, emetteurs)
     base.ecrire("INSERT INTO messages(role,contenu,extra,quand) VALUES('user',?,?,?)", question, json.dumps({"joints": joints}), maintenant())
-    connectee = ia.config()["connectee"]
+    if not ia.config()["modele"]:
+        ia.adapter()  # un modèle vient peut-être d'être ajouté
+    disponible = ia.disponible()
     methode, texte, sources = "ia", "", []
 
     if not joints and c["but"] and not c["reste"]:
@@ -237,9 +239,9 @@ def repondre(base: Base, ia: Ia, question: str, joints: list[int]) -> Iterator[d
             methode, texte = "calcul", sources_vides
             yield {"sources": [], "methode": methode}
             yield {"texte": texte}
-        elif not connectee:
+        elif not disponible:
             methode = "recherche"
-            texte = "Voici ce que j'ai trouvé. Pour une réponse rédigée, connectez l'IA locale."
+            texte = "Voici ce que j'ai trouvé. Pour une réponse rédigée, il faut l'IA locale."
             yield {"sources": sources, "methode": methode}
             yield {"texte": texte}
         else:

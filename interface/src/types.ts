@@ -60,7 +60,7 @@ export interface Reglages {
   frequence: Frequence
   modele: Modele
   mes_noms: string[]
-  ia: { connectee: boolean; moteur: string; modele: string; usage: 'econome' | 'toujours'; repos: number; carte_graphique: boolean }
+  ia: { connectee: boolean; auto: boolean; moteur: string; modele: string; usage: 'econome' | 'toujours'; repos: number; carte_graphique: boolean }
   coeurs: number
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
@@ -72,7 +72,7 @@ export interface Etat {
   reglages: Reglages
   compte: { verifier: number; classe: number; doublon: number; file: number }
   en_cours: { id: number; origine: string; statut: Statut; source: string }[]
-  ia: { etat: 'deconnectee' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
+  ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
   modeles_dossier: string
   prochain: string | null
   message: string

@@ -1,9 +1,12 @@
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 import pytest
+
+os.environ["OLLAMA_HOST"] = "127.0.0.1:9"  # les essais ne doivent pas dépendre des modèles installés sur ce PC
 
 RACINE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RACINE), str(RACINE / "scripts"), str(RACINE / "tests")]

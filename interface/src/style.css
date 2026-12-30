@@ -332,6 +332,7 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .frequence { display: grid; gap: 13px; justify-items: start; }
 .ligne-reglage { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 15px 0; border-block: 1px solid var(--trait); }
 .ligne-reglage small { display: block; }
+.reglages section .ligne-reglage { width: 100%; border-bottom: 0; }
 .modeles { width: 100%; border-top: 1px solid var(--trait); }
 .modeles li { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 13px 4px; border-bottom: 1px solid var(--trait); }
 .modeles li.actif { padding-inline: 14px; border-radius: 8px; border-color: transparent; background: var(--action-doux); }

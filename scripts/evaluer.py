@@ -30,7 +30,7 @@ def main() -> int:
     config = {"connectee": False}
     if ia:
         moteur, modele = ia.split(":", 1)
-        config = {"connectee": True, "moteur": moteur, "modele": modele, "usage": "econome", "repos": 60, "carte_graphique": "--sans-carte" not in args}
+        config = {"connectee": True, "auto": False, "moteur": moteur, "modele": modele, "usage": "econome", "repos": 60, "carte_graphique": "--sans-carte" not in args}
     t.base.regler(pret=True, entree=str(tmp / "entree"), sortie=str(tmp / "sortie"), frequence={"mode": "manuel"}, mes_noms=["Société Modèle"], ia=config)
     for f in (tmp / "entree").iterdir():
         os.utime(f, (time.time() - 60,) * 2)

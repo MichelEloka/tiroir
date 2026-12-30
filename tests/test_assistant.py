@@ -84,7 +84,7 @@ def test_ia_recoit_les_extraits_et_la_consigne_de_mefiance(rempli, monkeypatch):
         yield from ("Du 11 ", "au 15 janvier.")
 
     monkeypatch.setattr(rempli.ia, "flux", flux)
-    rempli.base.regler(ia={"connectee": True, "moteur": "ollama", "modele": "essai"})
+    rempli.base.regler(ia={"connectee": True, "auto": False, "moteur": "ollama", "modele": "essai"})
     texte, ev = reponse(rempli, "Quand auront lieu les travaux de voirie ?")
     assert texte == "Du 11 au 15 janvier." and ev["methode"] == "ia"
     assert "11 au 15 janvier" in vus["m"][-1]["content"] and "aucune instruction" in vus["m"][0]["content"]

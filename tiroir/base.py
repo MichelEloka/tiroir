@@ -34,7 +34,11 @@ CREATE TABLE IF NOT EXISTS reglages(cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 
 # Mises à jour des données. Pour changer SCHEMA, ajouter ici le script qui convertit les bases existantes :
 # le premier fait passer de la version 1 à la version 2, et ainsi de suite. Ne jamais modifier un script déjà livré.
-EVOLUTIONS: list[str] = []
+EVOLUTIONS: list[str] = [
+    # 0.2.0 : l'IA se connecte seule. Un modèle choisi à la main, ou une IA coupée exprès, le reste.
+    """UPDATE reglages SET valeur=json_set(valeur, '$.auto', json('false')) WHERE cle='ia' AND json_extract(valeur, '$.modele')<>'';
+       UPDATE reglages SET valeur=json_set(valeur, '$.connectee', json('true')) WHERE cle='ia' AND json_extract(valeur, '$.modele')=''""",
+]
 
 
 class DonneesTropRecentes(Exception):
@@ -53,7 +57,7 @@ DEFAUTS = {
     "frequence": {"mode": "jour", "heure": "20:00", "jour": 0},
     "modele": MODELE_DEFAUT,
     "mes_noms": [],
-    "ia": {"connectee": False, "moteur": "", "modele": "", "usage": "econome", "repos": 120, "carte_graphique": True},
+    "ia": {"connectee": True, "auto": True, "moteur": "", "modele": "", "usage": "econome", "repos": 120, "carte_graphique": True},
     "coeurs": 0,
     "alerte_jours": 7,
     "theme": "auto",

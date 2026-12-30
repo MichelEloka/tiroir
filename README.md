@@ -15,12 +15,15 @@ Il faut Windows 10 ou 11 en 64 bits. Le fichier n'est pas encore signé : Window
 
 **Désinstaller** : Paramètres de Windows > Applications > Tiroir. Les documents rangés et les originaux restent à leur place. Une case permet d'effacer aussi les réglages, l'historique et les modèles d'IA.
 
-## Ajouter une IA locale (facultatif)
+## IA locale (facultative)
 
-Tiroir lit et range les documents courants sans IA. Une IA sert aux documents inhabituels et aux questions libres de l'assistant. Le moteur (llama.cpp) est livré, mais pas le modèle.
+Tiroir lit et range les documents courants sans IA. Une IA sert aux documents inhabituels et aux questions libres de l'assistant. Il n'y a rien à régler : Tiroir cherche les modèles présents, retient le plus capable que l'ordinateur fait tourner sans peine et s'y connecte. Le modèle n'occupe la mémoire que lorsqu'il travaille.
 
-- Avec un fichier : copier un modèle `.gguf` dans le dossier des modèles (Réglages > IA > Dossier des modèles), puis le connecter.
-- Avec Ollama : ses modèles apparaissent seuls dans la liste.
+Le moteur (llama.cpp) est livré. Le modèle vient de l'une de ces sources :
+
+- le fichier d'installation, s'il a été fabriqué avec un modèle ;
+- un fichier `.gguf` copié dans le dossier des modèles (Réglages > IA locale > Dossier des modèles) ;
+- Ollama, s'il est déjà installé.
 
 ## Organisation du code
 
@@ -64,8 +67,9 @@ npm run build                                      # compile vers tiroir\web
 1. Changer le numéro dans `tiroir/__init__.py` et compléter `CHANGELOG.md`.
 2. Si les tables de `tiroir/base.py` changent, ajouter la conversion dans `EVOLUTIONS`. Une sauvegarde de la base est faite avant chaque conversion.
 3. Fabriquer : `powershell -ExecutionPolicy Bypass -File installeur\construire.ps1`
+   Avec un modèle d'IA inclus : ajouter `-Modele chemin\modele.gguf` (1,8 Go au plus).
 4. Essayer l'installation, la mise à jour et la désinstallation :
-   `$env:TIROIR_INSTALLEUR = "installeur\Tiroir-Installation-X.Y.Z.exe"; .venv\Scripts\python -m pytest tests\test_installeur.py`
+   `$env:TIROIR_INSTALLEUR = "1"; .venv\Scripts\python -m pytest tests\test_installeur.py`
 5. Publier : `git tag vX.Y.Z`, `git push --tags`, puis `gh release create vX.Y.Z installeur\Tiroir-Installation-X.Y.Z.exe`
 
 ## Limites connues

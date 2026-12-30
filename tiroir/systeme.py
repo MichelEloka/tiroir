@@ -141,6 +141,7 @@ def dialogue(titre: str, depart: str) -> None:
 
 
 CLE_DEMARRAGE = r"Software\Microsoft\Windows\CurrentVersion\Run"
+NOM_DEMARRAGE = Path(os.environ.get("TIROIR_DONNEES") or "Tiroir").name  # une copie d'essai a le sien
 
 
 def demarrage_auto(actif: bool | None = None) -> bool:
@@ -151,14 +152,14 @@ def demarrage_auto(actif: bool | None = None) -> bool:
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, CLE_DEMARRAGE) as k:
         if actif is True:
-            winreg.SetValueEx(k, "Tiroir", 0, winreg.REG_SZ, commande_service())
+            winreg.SetValueEx(k, NOM_DEMARRAGE, 0, winreg.REG_SZ, commande_service())
         elif actif is False:
             try:
-                winreg.DeleteValue(k, "Tiroir")
+                winreg.DeleteValue(k, NOM_DEMARRAGE)
             except FileNotFoundError:
                 pass
         try:
-            winreg.QueryValueEx(k, "Tiroir")
+            winreg.QueryValueEx(k, NOM_DEMARRAGE)
             return True
         except FileNotFoundError:
             return False
@@ -172,8 +173,8 @@ def oublier_demarrage() -> None:
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLE_DEMARRAGE, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
-            if os.path.normcase(winreg.QueryValueEx(k, "Tiroir")[0]) == os.path.normcase(commande_service()):
-                winreg.DeleteValue(k, "Tiroir")
+            if os.path.normcase(winreg.QueryValueEx(k, NOM_DEMARRAGE)[0]) == os.path.normcase(commande_service()):
+                winreg.DeleteValue(k, NOM_DEMARRAGE)
     except FileNotFoundError:
         pass
 

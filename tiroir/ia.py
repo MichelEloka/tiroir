@@ -21,6 +21,7 @@ from . import systeme
 
 CONTEXTE = 4096
 Go = 1024**3
+CONFORT_PROCESSEUR = 4.5 * Go  # sans carte graphique, un modèle plus gros répond trop lentement
 
 
 class IaIndisponible(Exception):
@@ -40,9 +41,27 @@ def port_ollama() -> int:
     return int(fin) if ":" in hote and fin.isdigit() else 11434
 
 
+def besoin(taille: int) -> float:
+    """Mémoire que prend un modèle une fois chargé."""
+    return taille * 1.08 + 0.4 * Go
+
+
+def avis(moteur: str, taille: int, totale: int) -> str:
+    part = (taille + 0.8 * Go) / totale
+    if part >= 0.6:
+        return "lourd"
+    return "adapte" if part < 0.35 and (moteur == "ollama" or taille <= CONFORT_PROCESSEUR) else "juste"
+
+
+def classer(modeles: list[dict]) -> list[dict]:
+    """Du meilleur choix au dernier recours : le plus capable parmi les modèles à l'aise, puis le moins lent des autres."""
+    a_l_aise = sorted((m for m in modeles if m["avis"] == "adapte"), key=lambda m: -m["taille"])
+    return a_l_aise + sorted((m for m in modeles if m["avis"] == "juste"), key=lambda m: m["taille"])
+
+
 class Ia:
-    def __init__(self, dossier: Path, config: Callable[[], dict], coeurs: Callable[[], int], prevenir: Callable[[], None]):
-        self.dossier, self.config, self.coeurs, self.prevenir = dossier, config, coeurs, prevenir
+    def __init__(self, dossier: Path, config: Callable[[], dict], coeurs: Callable[[], int], prevenir: Callable[[], None], regler: Callable[..., None]):
+        self.dossier, self.config, self.coeurs, self.prevenir, self.regler = dossier, config, coeurs, prevenir, regler
         self.dossiers = [dossier, systeme.racine()]  # ajoutés par l'utilisateur, puis livrés avec l'application
         self.verrou = threading.RLock()
         self.serveur: subprocess.Popen | None = None
@@ -68,6 +87,7 @@ class Ia:
                 if "mmproj" not in f.name.lower():
                     res.append({"moteur": "llamacpp", "modele": f.name, "nom": f.stem, "taille": f.stat().st_size})
         try:
+            socket.create_connection(("127.0.0.1", port_ollama()), 0.3).close()  # réponse immédiate si Ollama n'est pas là
             for m in json.load(_appel(port_ollama(), "GET", "/api/tags", delai=1.5)).get("models", []):
                 if "completion" in m.get("capabilities", ["completion"]) and m.get("size"):
                     res.append({"moteur": "ollama", "modele": m["name"], "nom": m["name"], "taille": m["size"]})
@@ -75,14 +95,35 @@ class Ia:
             pass
         totale = systeme.memoire()["totale"]
         for m in res:
-            part = (m["taille"] + 0.8 * Go) / totale
-            m["avis"] = "adapte" if part < 0.35 else "juste" if part < 0.6 else "lourd"
+            m["avis"] = avis(m["moteur"], m["taille"], totale)
         return res
+
+    def disponible(self) -> bool:
+        c = self.config()
+        return bool(c["connectee"] and c["modele"])
+
+    def adapter(self, modeles: list[dict] | None = None) -> None:
+        """Choisit et connecte le modèle qui convient à cet ordinateur, sans rien demander à l'utilisateur.
+
+        Rien n'est chargé en mémoire ici : le modèle ne démarre qu'à la première vraie demande.
+        """
+        c = self.config()
+        if not (c["connectee"] and c["auto"]):
+            return
+        candidats = classer(self.modeles() if modeles is None else modeles)
+        libre = systeme.memoire()["libre"]
+        choix = next((m for m in candidats if m["moteur"] == "ollama" or besoin(m["taille"]) <= libre), candidats[0] if candidats else None)
+        moteur, modele = (choix["moteur"], choix["modele"]) if choix else ("", "")
+        if (moteur, modele) != (c["moteur"], c["modele"]):
+            self.regler(moteur=moteur, modele=modele)
+            self.prevenir()
 
     def etat(self) -> dict:
         c = self.config()
         if not c["connectee"]:
             etat = "deconnectee"
+        elif not c["modele"]:
+            etat = "absente"
         else:
             etat = self.activite or ("prete" if self._en_memoire() else "veille")
         return {"etat": etat, "moteur": c["moteur"], "modele": c["modele"], "memoire": self.memoire() if c["connectee"] else 0, "vitesse": self.vitesse}
@@ -111,6 +152,9 @@ class Ia:
 
     def _preparer(self) -> None:
         c = self.config()
+        if not self._en_memoire():
+            self.adapter()  # la mémoire libre ou les modèles ont pu changer depuis la dernière fois
+            c = self.config()
         if not c["connectee"] or not c["modele"]:
             raise IaIndisponible("L'IA est déconnectée.")
         if self.minuteur:
@@ -121,10 +165,10 @@ class Ia:
         exe, fichier = self.executable(), self.fichier(c["modele"])
         if not exe or not fichier:
             raise IaIndisponible("Le modèle d'IA n'est plus sur cet ordinateur.")
-        besoin, libre = fichier.stat().st_size * 1.08 + 0.4 * Go, systeme.memoire()["libre"]
-        if besoin > libre:
+        voulu, libre = besoin(fichier.stat().st_size), systeme.memoire()["libre"]
+        if voulu > libre:
             raise IaIndisponible(
-                f"Mémoire insuffisante : l'IA demande {besoin / Go:.1f} Go et il en reste {libre / Go:.1f}. "
+                f"Mémoire insuffisante : l'IA demande {voulu / Go:.1f} Go et il en reste {libre / Go:.1f}. "
                 "Fermez des logiciels puis réessayez.".replace(".", ",", 2)
             )
         self._etat("chargement")
@@ -203,6 +247,7 @@ class Ia:
             c = self.config()
             try:
                 self._preparer()
+                c = self.config()
                 self._etat("travail")
                 debut, n = 0.0, 0
                 for bout in self._ollama(c, messages, schema, maxi) if c["moteur"] == "ollama" else self._llamacpp(messages, schema, maxi):

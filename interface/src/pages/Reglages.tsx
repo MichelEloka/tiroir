@@ -82,6 +82,14 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
     await tenter(() => envoyer('/api/ia/connecter', { moteur: m.moteur, modele: m.modele }), 'IA connectée.')
     await relire()
   }
+  const automatique = async (v: boolean) => {
+    await tenter(() => envoyer('/api/ia/connecter', v ? {} : { moteur: ia.moteur, modele: ia.modele }), v ? 'Tiroir choisit le modèle.' : 'Le modèle ne changera plus tout seul.')
+    await relire()
+  }
+  const chercherModeles = async () => {
+    await chercher()
+    await relire()
+  }
   const deconnecter = async () => {
     await tenter(() => envoyer('/api/ia/deconnecter'), 'IA déconnectée. Sa mémoire est libérée.')
     await relire()
@@ -91,6 +99,9 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
       <p>Tiroir lit la plupart des documents avec des règles simples, sans IA. L’IA locale aide pour les cas difficiles et pour les questions ouvertes. Elle fonctionne sur cet ordinateur, sans Internet et sans abonnement.</p>
       <section>
         <h2>Modèles sur cet ordinateur</h2>
+        <div className="ligne-reglage"><span><strong>Choisir automatiquement</strong><small>Tiroir connecte le modèle le plus capable que cet ordinateur fait tourner sans peine.</small></span>
+          <Interrupteur nom="Choisir automatiquement" actif={ia.connectee && ia.auto} disabled={!ia.modele} changer={automatique} />
+        </div>
         <ul className="modeles">
           {modeles?.map((m) => {
             const actif = ia.connectee && ia.modele === m.modele && ia.moteur === m.moteur
@@ -104,11 +115,11 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
               </li>
             )
           })}
-          {modeles?.length === 0 && <li className="discret">Aucun modèle trouvé. Copiez un fichier .gguf dans le dossier des modèles, puis cherchez à nouveau.</li>}
+          {modeles?.length === 0 && <li className="discret">Aucun modèle trouvé. Copiez un fichier .gguf dans le dossier des modèles, puis cherchez à nouveau : Tiroir s’y connectera tout seul.</li>}
         </ul>
         <div className="rangee">
           <Bouton icone={FolderOpen} onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'modeles' }))}>Dossier des modèles</Bouton>
-          <Bouton genre="discret" onClick={() => void chercher()}>Chercher à nouveau</Bouton>
+          <Bouton genre="discret" onClick={() => void chercherModeles()}>Chercher à nouveau</Bouton>
         </div>
       </section>
       <section>

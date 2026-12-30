@@ -1,8 +1,10 @@
 import { BarChart3, FolderOpen, House, MessageCircle, SearchCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { useEffect } from 'react'
 import { envoyer } from './api'
 import { Interrupteur } from './composants'
 import { aller, useTiroir } from './contexte'
 import { taille } from './format'
+import type { Etat } from './types'
 
 const TIROIRS: [string, string, LucideIcon][] = [
   ['', 'Accueil', House],
@@ -41,6 +43,7 @@ export function Meuble({ page }: { page: string }) {
 
 const ETATS_IA = {
   deconnectee: 'Déconnectée',
+  absente: 'Aucun modèle',
   veille: 'En veille, 0 Mo utilisé',
   chargement: 'Se réveille…',
   prete: 'Prête',
@@ -48,14 +51,22 @@ const ETATS_IA = {
 }
 
 function TemoinIa() {
-  const { etat, tenter, relire } = useTiroir()
+  const { etat, avertir, tenter, relire } = useTiroir()
   const { ia } = etat
-  const connectee = ia.etat !== 'deconnectee'
+  const connectee = ia.etat !== 'deconnectee' && ia.etat !== 'absente'
+  // cherche un modèle à l'ouverture, au cas où il vient d'être installé
+  useEffect(() => {
+    if (ia.etat === 'absente') void envoyer('/api/ia/connecter', {}).then(relire, () => {})
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const basculer = async (v: boolean) => {
-    if (!v) await tenter(() => envoyer('/api/ia/deconnecter'), 'IA déconnectée. Tiroir continue avec ses règles.')
-    else if (ia.modele && (await tenter(() => envoyer('/api/ia/connecter', { moteur: ia.moteur, modele: ia.modele }), 'IA connectée.'))) {
-      /* reconnectée au même modèle */
-    } else aller('/reglages/ia')
+    if (v) {
+      // garde le modèle choisi à la main ; sinon Tiroir prend celui qui convient
+      const choisi = !etat.reglages.ia.auto && ia.modele ? { moteur: ia.moteur, modele: ia.modele } : {}
+      await tenter(async () => {
+        if ((await envoyer<Etat>('/api/ia/connecter', choisi)).ia.etat === 'absente') aller('/reglages/ia')
+        else avertir('IA connectée.')
+      })
+    } else await tenter(() => envoyer('/api/ia/deconnecter'), 'IA déconnectée. Tiroir continue avec ses règles.')
     await relire()
   }
   return (
