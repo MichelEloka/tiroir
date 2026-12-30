@@ -111,6 +111,9 @@ class MiseAJour(Reception):
             self._regler(tentee="")
         if not r["pret"]:  # première installation : il n'y a rien à annoncer
             self._regler(vue=__version__)
+        self._nettoyer()
+
+    def _nettoyer(self) -> None:
         self._ranger(lambda f: (m := re.match(r"Tiroir-Installation-([\d.]+)\.exe", f.name)) and numero(m[1]) > numero(__version__))
 
     def _ranger(self, garder) -> None:
@@ -119,7 +122,7 @@ class MiseAJour(Reception):
                 try:
                     f.unlink()
                 except OSError:
-                    pass  # l'installateur se ferme à peine : au prochain démarrage
+                    pass  # l'installateur se ferme à peine : à la prochaine occasion
 
     def etat(self) -> dict:
         d = self.versions[0] if self.versions else None
@@ -142,6 +145,7 @@ class MiseAJour(Reception):
 
     def lues(self) -> None:
         self._regler(vue=__version__)
+        self._nettoyer()
 
     # ---- recherche
 
