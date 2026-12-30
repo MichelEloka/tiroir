@@ -5,7 +5,9 @@
 ; - installation pour l'utilisateur seul, donc sans mot de passe administrateur ;
 ; - la mise à jour se fait par-dessus : l'ancienne version n'est effacée qu'une fois la nouvelle en place ;
 ; - les données (%LOCALAPPDATA%\Tiroir) ne sont touchées que si l'utilisateur le demande en désinstallant ;
-; - les documents rangés ne sont jamais touchés.
+; - les documents rangés ne sont jamais touchés ;
+; - l'IA est facultative : Tiroir mesure l'ordinateur (tiroir\catalogue.py) et cette page affiche son conseil.
+;   Un modèle placé à côté de ce fichier, ou dans un dossier « modeles », est copié au lieu d'être téléchargé.
 ;
 ; Sans fenêtre : /S, et /D=dossier en dernier. Désinstallation : /S, et /DONNEES pour effacer aussi les réglages.
 
@@ -56,6 +58,10 @@ Var Titre
 Var Texte
 Var Effacer
 Var CaseEffacer
+Var Conseil ; fichier écrit par Tiroir : modèles, avis et explications
+Var ChoixIa ; numéro dans ce fichier, 0 pour aucun
+Var Avertissement
+Var Hauteur
 
 ; ---------------------------------------------------------------- pages
 
@@ -77,6 +83,8 @@ Var CaseEffacer
 !insertmacro MUI_PAGE_DIRECTORY
 
 !insertmacro MUI_PAGE_INSTFILES
+
+Page custom PageIa LireIa
 
 !define MUI_FINISHPAGE_TITLE "Tiroir est prêt"
 !define MUI_FINISHPAGE_TEXT "Vous le retrouverez dans le menu Démarrer."
@@ -111,7 +119,7 @@ Function .onInit
 
   ${If} $Installee == ""
     StrCpy $Titre "Installer Tiroir"
-    StrCpy $Texte "Tiroir lit vos courriers, devis et factures, leur donne un nom clair et range une copie au bon endroit.$\r$\n$\r$\nTout se passe sur cet ordinateur : aucun document n'est envoyé en ligne.$\r$\n$\r$\nL'installation ne demande ni Internet ni mot de passe administrateur."
+    StrCpy $Texte "Tiroir lit vos courriers, devis et factures, leur donne un nom clair et range une copie au bon endroit.$\r$\n$\r$\nTout se passe sur cet ordinateur : aucun document n'est envoyé en ligne.$\r$\n$\r$\nL'installation ne demande pas de mot de passe administrateur. Internet ne sert que si vous choisissez d'ajouter un modèle d'IA."
   ${Else}
     ${VersionCompare} "$Installee" "${VERSION}" $1
     ${If} $1 == 1
@@ -144,6 +152,106 @@ FunctionEnd
 
 Function IconeBureau
   CreateShortcut "$DESKTOP\${ID}.lnk" "$INSTDIR\Tiroir.exe"
+FunctionEnd
+
+; ---------------------------------------------------------------- choix du modèle d'IA
+
+; Une ligne de la liste : un bouton, puis une explication. ETAT « impossible » : grisé.
+!macro LigneIa NUMERO NOM DETAIL ETAT
+  StrCpy $9 "$Hauteur" ; « $Hauteuru » serait lu comme une autre variable
+  ${NSD_CreateRadioButton} 0 $9u 100% 10u "${NOM}"
+  Pop $1
+  nsDialogs::SetUserData $1 "${NUMERO}"
+  ${If} $Hauteur == 13
+    ${NSD_AddStyle} $1 ${WS_GROUP}
+  ${EndIf}
+  ${NSD_OnClick} $1 ChangerIa
+  IntOp $Hauteur $Hauteur + 10
+  StrCpy $9 "$Hauteur"
+  ${NSD_CreateLabel} 12u $9u 96% 9u "${DETAIL}"
+  Pop $2
+  SetCtlColors $2 0x5A6A67 transparent
+  ${If} "${ETAT}" == "impossible"
+    EnableWindow $1 0
+    SetCtlColors $2 0x9A9A9A transparent
+  ${ElseIf} $ChoixIa == ${NUMERO}
+    ${NSD_Check} $1
+  ${EndIf}
+  IntOp $Hauteur $Hauteur + 11
+!macroend
+
+Function PageIa
+  ReadINIStr $R9 "$Conseil" "pc" "nombre"
+  ReadINIStr $R8 "$Conseil" "pc" "deja"
+  ${If} $R9 == ""
+    Abort ; la mesure n'a pas abouti : le choix reste possible dans les réglages
+  ${EndIf}
+  ${If} $Installee != ""
+  ${AndIf} $R8 != ""
+    Abort ; mise à jour avec une IA déjà en place
+  ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "IA locale (facultative)" "Elle rédige les réponses de l'assistant et aide sur les documents difficiles."
+  nsDialogs::Create 1018
+  Pop $0
+  ReadINIStr $0 "$Conseil" "pc" "texte"
+  ${NSD_CreateLabel} 0 0 100% 10u "$0"
+  Pop $0
+  ReadINIStr $ChoixIa "$Conseil" "pc" "defaut"
+  StrCpy $Hauteur 13
+  ${For} $R0 1 $R9
+    ReadINIStr $R1 "$Conseil" "$R0" "nom"
+    ReadINIStr $R2 "$Conseil" "$R0" "detail"
+    ReadINIStr $R3 "$Conseil" "$R0" "etat"
+    !insertmacro LigneIa $R0 "$R1" "$R2" "$R3"
+  ${Next}
+  ${If} $R8 == ""
+    StrCpy $R1 "Continuer sans IA"
+    ${If} $ChoixIa == 0
+      StrCpy $R1 "Continuer sans IA - conseillé pour cet ordinateur"
+    ${EndIf}
+    !insertmacro LigneIa 0 "$R1" "Tiroir classe, cherche et calcule sans elle. Vous pourrez l'ajouter dans Réglages > IA locale." "possible"
+  ${Else}
+    !insertmacro LigneIa 0 "Ne rien ajouter" "Tiroir utilisera $R8, déjà présent sur cet ordinateur." "possible"
+  ${EndIf}
+  IntOp $Hauteur $Hauteur + 2
+  StrCpy $9 "$Hauteur"
+  ${NSD_CreateLabel} 0 $9u 100% 18u ""
+  Pop $Avertissement
+  Call AfficherAvertissement
+  GetDlgItem $0 $HWNDPARENT 3 ; revenir en arrière relancerait la copie des fichiers
+  ShowWindow $0 ${SW_HIDE}
+  nsDialogs::Show
+FunctionEnd
+
+Function ChangerIa
+  Pop $0
+  nsDialogs::GetUserData $0
+  Pop $ChoixIa
+  Call AfficherAvertissement
+FunctionEnd
+
+Function AfficherAvertissement
+  ReadINIStr $0 "$Conseil" "$ChoixIa" "etat"
+  ${If} $0 == "prudence"
+    ReadINIStr $0 "$Conseil" "$ChoixIa" "raison"
+    SetCtlColors $Avertissement 0xA33A00 transparent
+    ${NSD_SetText} $Avertissement "Attention. $0"
+  ${ElseIf} $ChoixIa == 0
+    ${NSD_SetText} $Avertissement ""
+  ${Else}
+    SetCtlColors $Avertissement 0x1F2A28 transparent
+    ${NSD_SetText} $Avertissement "S'il faut le télécharger, Tiroir le fera à son ouverture, pendant que vous travaillez. Vos documents ne quittent jamais cet ordinateur."
+  ${EndIf}
+  ShowWindow $Avertissement ${SW_HIDE} ; efface l'ancien texte, le fond étant transparent
+  ShowWindow $Avertissement ${SW_SHOW}
+FunctionEnd
+
+Function LireIa
+  ${If} $ChoixIa != 0
+    ReadINIStr $0 "$Conseil" "$ChoixIa" "id"
+    ${NSD_SetText} $Avertissement "Préparation du modèle..."
+    ExecWait '"$INSTDIR\Tiroir.exe" --role=choisir-ia "$0" "$EXEDIR\."'
+  ${EndIf}
 FunctionEnd
 
 ; Met de côté un élément de l'ancienne version. Échoue s'il est encore utilisé, avant d'avoir rien abîmé.
@@ -231,6 +339,13 @@ Section "Tiroir"
   ReadRegStr $0 HKCU "${DEMARRAGE}" "${ID}"
   ${If} $0 == '"$INSTDIR\Tiroir.exe" --role=service'
     Exec $0
+  ${EndIf}
+
+  ${IfNot} ${Silent}
+    DetailPrint "Mesure de cet ordinateur pour l'IA locale..."
+    InitPluginsDir
+    StrCpy $Conseil "$PLUGINSDIR\conseil.ini"
+    ExecWait '"$INSTDIR\Tiroir.exe" --role=conseil-ia "$Conseil" "$EXEDIR\."'
   ${EndIf}
 SectionEnd
 

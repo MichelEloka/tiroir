@@ -1,5 +1,7 @@
 """L'IA doit être prête sans que l'utilisateur ait quoi que ce soit à régler."""
 
+import json
+
 import pytest
 
 from tiroir import ia as mod_ia
@@ -89,3 +91,15 @@ def test_ollama_absent_ne_ralentit_pas(t, monkeypatch):
     debut = time.perf_counter()
     t.ia.modeles()
     assert time.perf_counter() - debut < 0.6
+
+
+@pytest.mark.parametrize("lu, bon", [("704,56 €", 704.56), ("1 201,81", 1201.81), ("2617.30", 2617.3), (782.08, 782.08), (None, None), ("illisible", None)])
+def test_montants_recopies_avec_leurs_centimes(t, monkeypatch, lu, bon):
+    monkeypatch.setattr(t.ia, "flux", lambda *a, **k: iter([json.dumps({"total_ttc": lu})]))
+    assert mod_ia.extraire(t.ia, "texte", ["total_ttc"], []) == {"total_ttc": bon}
+
+
+@pytest.mark.parametrize("lu, bon", [("N° F2603", "F2603"), ("Facture n° TF/2026009", "TF/2026009"), ("F2603", "F2603"), ("NOTE-12", "NOTE-12")])
+def test_numero_sans_son_intitule(t, monkeypatch, lu, bon):
+    monkeypatch.setattr(t.ia, "flux", lambda *a, **k: iter([json.dumps({"numero": lu})]))
+    assert mod_ia.extraire(t.ia, "texte", ["numero"], []) == {"numero": bon}

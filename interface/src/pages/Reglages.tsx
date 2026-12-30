@@ -6,7 +6,7 @@ import { aller, useTiroir } from '../contexte'
 import { taille, pluriel } from '../format'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
-import type { ModeleIa, Reglages as R } from '../types'
+import type { Catalogue as CatalogueIa, ModeleIa, Reglages as R } from '../types'
 
 type Onglet = 'dossiers' | 'nom' | 'ia' | 'ordinateur'
 const ONGLETS: [Onglet, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
@@ -77,7 +77,7 @@ const AVIS = { adapte: 'Adapté à cet ordinateur', juste: 'Possible, mais lent'
 function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promise<void> }) {
   const { etat, relire, tenter } = useTiroir()
   const { ia } = etat.reglages
-  const { valeur: modeles, relire: chercher } = useLecture<ModeleIa[]>('/api/ia/modeles', 0)
+  const { valeur: modeles, relire: chercher } = useLecture<ModeleIa[]>('/api/ia/modeles', etat.telechargement ? 1 : 0)
   const connecter = async (m: ModeleIa) => {
     await tenter(() => envoyer('/api/ia/connecter', { moteur: m.moteur, modele: m.modele }), 'IA connectée.')
     await relire()
@@ -96,7 +96,7 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
   }
   return (
     <div className="reglages">
-      <p>Tiroir lit la plupart des documents avec des règles simples, sans IA. L’IA locale aide pour les cas difficiles et pour les questions ouvertes. Elle fonctionne sur cet ordinateur, sans Internet et sans abonnement.</p>
+      <p>Tiroir lit la plupart des documents avec des règles simples, sans IA. L’IA locale aide pour les cas difficiles et pour les questions ouvertes. Elle fonctionne sur cet ordinateur, sans abonnement. Internet ne sert qu’à télécharger le modèle, une seule fois.</p>
       <section>
         <h2>Modèles sur cet ordinateur</h2>
         <div className="ligne-reglage"><span><strong>Choisir automatiquement</strong><small>Tiroir connecte le modèle le plus capable que cet ordinateur fait tourner sans peine.</small></span>
@@ -115,13 +115,14 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
               </li>
             )
           })}
-          {modeles?.length === 0 && <li className="discret">Aucun modèle trouvé. Copiez un fichier .gguf dans le dossier des modèles, puis cherchez à nouveau : Tiroir s’y connectera tout seul.</li>}
+          {modeles?.length === 0 && <li className="discret">Aucun modèle pour l’instant. Choisissez-en un ci-dessous, ou copiez un fichier .gguf dans le dossier des modèles.</li>}
         </ul>
         <div className="rangee">
           <Bouton icone={FolderOpen} onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'modeles' }))}>Dossier des modèles</Bouton>
           <Bouton genre="discret" onClick={() => void chercherModeles()}>Chercher à nouveau</Bouton>
         </div>
       </section>
+      <Catalogue rafraichir={chercherModeles} />
       <section>
         <h2>Mémoire de l’assistant</h2>
         <p>{etat.passages.passages === 0 ? 'Vide pour l’instant : elle se remplit à chaque document lu.'
@@ -143,6 +144,54 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
         <Interrupteur nom="Utiliser la carte graphique" actif={ia.carte_graphique} changer={(v) => changer({ ia: { carte_graphique: v } })} />
       </label>
     </div>
+  )
+}
+
+const NIVEAUX = { conseille: 'Conseillé pour cet ordinateur', possible: 'Possible', prudence: 'Déconseillé ici', impossible: 'Impossible ici' }
+
+/** Modèles essayés avec Tiroir. L'avis vient d'une mesure de cet ordinateur ; ceux qu'il ne peut pas faire tourner sont grisés. */
+function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
+  const { etat, relire, tenter } = useTiroir()
+  const t = etat.telechargement
+  const { valeur, erreur } = useLecture<CatalogueIa>('/api/ia/catalogue', t ? 1 : 0)
+  const [averti, setAverti] = useState('')
+  const [oubli, setOubli] = useState('')
+  const agir = async (f: () => Promise<unknown>, reussite?: string) => {
+    setAverti('')
+    setOubli('')
+    await tenter(f, reussite)
+    await relire()
+    await rafraichir()
+  }
+  const telecharger = (id: string) => agir(() => envoyer('/api/ia/telecharger', { id }))
+  return (
+    <section>
+      <h2>Modèles proposés</h2>
+      <p className="discret">{erreur ? erreur.message : valeur ? `Cet ordinateur : ${valeur.pc}. L’avis vient de nos essais et d’une mesure de sa vitesse.` : 'Mesure de cet ordinateur…'}</p>
+      <ul className="modeles catalogue">
+        {valeur?.modeles.map((m) => {
+          const enCours = t?.id === m.id
+          return (
+            <li key={m.id} className={m.etat}>
+              <div>
+                <strong>{m.surnom} <span className={`niveau n-${m.etat}`}>{NIVEAUX[m.etat]}</span></strong>
+                <small>{m.nom}, {taille(m.taille)}. {m.etat === 'impossible' ? m.raison : `Environ ${m.attente} par réponse, ${m.justes} bonnes réponses sur ${m.sur} à nos essais.`}</small>
+                {averti === m.id && <p className="bandeau">{m.raison}</p>}
+                {enCours && (t.erreur ? <p className="bandeau">{t.erreur}</p> : <progress value={t.fait} max={t.total} aria-label="Téléchargement" />)}
+              </div>
+              {enCours ? <>
+                {t.erreur && <Bouton onClick={() => telecharger(m.id)}>Réessayer</Bouton>}
+                <Bouton genre="discret" onClick={() => agir(() => api('DELETE', '/api/ia/telecharger'))}>Annuler</Bouton>
+              </> : m.present ? (oubli === m.id
+                ? <><Bouton genre="danger" onClick={() => agir(() => api('DELETE', `/api/ia/modeles/${m.id}`), 'Modèle supprimé.')}>Supprimer</Bouton><Bouton genre="discret" onClick={() => setOubli('')}>Annuler</Bouton></>
+                : <Bouton genre="discret" onClick={() => setOubli(m.id)}>Supprimer…</Bouton>)
+                : averti === m.id ? <Bouton genre="danger" onClick={() => telecharger(m.id)}>Télécharger quand même</Bouton>
+                  : <Bouton genre={m.etat === 'conseille' ? 'principal' : 'simple'} disabled={m.etat === 'impossible' || (!!t && !t.erreur)} onClick={() => (m.etat === 'prudence' ? setAverti(m.id) : void telecharger(m.id))}>Télécharger</Bouton>}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

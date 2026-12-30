@@ -39,6 +39,19 @@ def test_questions_ouvertes_gardent_leurs_mots(question):
     assert comprendre(question, EMETTEURS, J)["reste"]
 
 
+@pytest.mark.parametrize("question", [
+    "Quelle somme me rendra-t-on quand je partirai ?", "Quel est le montant du loyer annuel ?", "Dois-je acheter moi-même les feuilles ?",
+    "Quelle pénalité si je règle mes charges sociales en retard ?", "Combien coûtera la rénovation des murs ?",
+])
+def test_un_filtre_suppose_ne_cache_pas_les_autres_documents(question):
+    """« Combien » ou « dois-je » font penser à des factures, mais la réponse peut être dans un bail ou une lettre."""
+    assert comprendre(question, EMETTEURS, J)["filtres"] == {}
+
+
+def test_un_filtre_dit_par_l_utilisateur_reste():
+    assert comprendre("Quelle facture impayée parle d'une chaudière ?", EMETTEURS, J)["filtres"] == dict(type="facture", suivi="a_payer")
+
+
 @pytest.fixture
 def rempli(t):
     def doc(**v):
@@ -122,3 +135,33 @@ def test_historique(rempli):
     reponse(rempli, "Combien reste-t-il à payer ?")
     m = rempli.base.lire("SELECT * FROM messages ORDER BY id")
     assert [x["role"] for x in m] == ["user", "assistant"] and json.loads(m[1]["extra"])["methode"] == "calcul"
+
+
+def test_somme_due_dans_une_lettre_et_non_une_facture(t):
+    """« Combien dois-je à … ? » : sans facture de cet expéditeur, la lettre de relance répond."""
+    i = t.base.ajouter(empreinte="r", origine="relance.pdf", chemin="x", source="dossier", statut="classe", type="courrier", emetteur="Transports Sans Route", texte="notre facture de 1 960 euros demeure impayée")
+    t.base.indexer(i)
+    while t.passages.avancer():
+        pass
+    sources = next(e["sources"] for e in assistant.repondre(t.base, t.ia, t.passages, "Combien dois-je à Transports Sans Route ?", []) if "sources" in e)
+    assert [s["origine"] for s in sources] == ["relance.pdf"]
+
+
+def test_une_ia_qui_tourne_en_boucle_est_coupee(rempli, monkeypatch):
+    rempli.base.regler(ia={"connectee": True, "auto": False, "moteur": "llamacpp", "modele": "essai"})
+    lus = []
+
+    def flux(*a, **k):
+        for _ in range(50):
+            for mot in ("Je", " ne", " peux", " pas", " le", " dire", ". "):
+                lus.append(mot)
+                yield mot
+
+    monkeypatch.setattr(rempli.ia, "flux", flux)
+    texte = "".join(e.get("texte", "") for e in assistant.repondre(rempli.base, rempli.ia, rempli.passages, "Pourquoi la chaudière ?", []))
+    assert texte.count("Je ne peux pas") == 3 and len(lus) == 21
+
+
+def test_une_liste_de_factures_n_est_pas_une_boucle():
+    texte = "La facture F-1 du 3 mai coûte 120,00 €. La facture F-2 du 3 juin coûte 120,00 €. La facture F-3 du 3 juillet coûte 120,00 €."
+    assert not assistant.BOUCLE.search(texte)

@@ -363,6 +363,12 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .modeles li { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 13px 4px; border-bottom: 1px solid var(--trait); }
 .modeles li.actif { padding-inline: 14px; border-radius: 8px; border-color: transparent; background: var(--action-doux); }
 .modeles strong, .modeles small { display: block; overflow-wrap: anywhere; }
+.catalogue li { flex-wrap: wrap; } .catalogue li > div { flex: 1 1 300px; }
+.catalogue li.impossible { color: var(--encre-2); } .catalogue li.impossible strong { font-weight: 500; }
+.catalogue .bandeau { margin: 8px 0 0; } .catalogue progress { display: block; width: 100%; height: 8px; margin-top: 9px; accent-color: var(--action); }
+.niveau { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; }
+.n-conseille { color: var(--bien); background: var(--bien-doux); } .n-possible { color: var(--encre-2); background: var(--creux); }
+.n-prudence { color: var(--attention); background: var(--attention-doux); } .n-impossible { color: var(--encre-2); background: var(--trait); }
 .avis-adapte { color: var(--bien); font-weight: 600; } .avis-juste { color: var(--attention); font-weight: 600; } .avis-lourd { color: var(--alerte); font-weight: 600; }
 .jauge { display: flex; gap: 2px; width: 100%; height: 16px; border-radius: 5px; overflow: hidden; background: var(--trait); }
 .jauge-tiroir { background: var(--g1); min-width: 4px; } .jauge-autres { background: var(--trait-fort); }

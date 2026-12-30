@@ -14,10 +14,11 @@ from datetime import datetime, timedelta
 from itertools import islice
 from pathlib import Path
 
-from . import facturx, ia as mod_ia, nommage, regles, systeme
+from . import catalogue, facturx, ia as mod_ia, nommage, regles, systeme
 from .base import Base, maintenant
 from .lecture import Lecteur
 from .passages import Passages
+from .telechargement import Telechargement
 
 EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 COURRIEL = ".eml"
@@ -45,12 +46,14 @@ class Tiroir:
         self.rangement = threading.RLock()
         self.lecteur = Lecteur()
         self.ia = mod_ia.Ia(
-            dossier, lambda: self.base.reglages()["ia"], self.coeurs, self.prevenir,
+            dossier, lambda: self.base.reglages()["ia"], lambda: self.base.reglages()["coeurs"] or systeme.coeurs_ia(), self.prevenir,
             lambda **v: self.base.regler(ia={**self.base.reglages()["ia"], **v}),
         )
         self.passages = Passages(
             self.base, lambda d, delai: self.lecteur.demander(d, delai, patience=-1 if "vecteurs" in d else 8), self.coeurs, systeme.racine() / "vecteurs",
         )
+        self.telechargement = Telechargement(dossier, self.prevenir, self._modele_recu)
+        self.pc: dict | None = None  # mesuré une fois, à la première ouverture de la liste des modèles
         self.passage_force = False
         self.prochain: datetime | None = None
         self.message_dossier = ""
@@ -58,11 +61,28 @@ class Tiroir:
 
     # ---- vie du service
 
+    def _modele_recu(self, m: dict) -> None:
+        """Le modèle choisi par l'utilisateur est arrivé : on le connecte."""
+        self.ia.eteindre()
+        self.ia.regler(connectee=True, auto=False, moteur="llamacpp", modele=m["fichier"])
+        self.reveil.set()
+
+    def modeles_conseilles(self) -> dict:
+        if self.pc is None:
+            rep = self.lecteur.demander({"etalon": str(self.dossier), "coeurs": systeme.coeurs_ia()}, 60)
+            if not rep["ok"]:
+                raise RuntimeError(rep["erreur"])
+            self.pc = rep["pc"]
+        presents = {f.name for d in self.ia.dossiers for f in (d / "modeles").glob("*.gguf")}
+        return {"pc": catalogue.decrire(self.pc), "modeles": catalogue.conseiller(self.pc, presents)}
+
     def demarrer(self) -> None:
+        self.telechargement.reprendre()
         threading.Thread(target=self._boucle, name="tiroir", daemon=True).start()
 
     def arreter(self) -> None:
         self.fin.set()
+        self.telechargement.arreter()
         self.reveil.set()
         self.prevenir()
         self.lecteur.arreter()

@@ -8,6 +8,7 @@ Les fichiers sont fabriqués par scripts/preparer_vecteurs.py. Ce module ne tour
 from __future__ import annotations
 
 import sqlite3
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -83,3 +84,15 @@ class Vecteurs:
             v = (sortie * masque[..., None]).sum(1) / masque.sum(1, keepdims=True)
             res[groupe] = v / np.linalg.norm(v, axis=1, keepdims=True)
         return res
+
+
+def etalonner(dossier: Path, coeurs: int) -> float:
+    """Durée d'un calcul fixe, de même nature que celui d'un modèle d'IA. Sert à estimer sa vitesse sur cet ordinateur."""
+    v, textes = Vecteurs(dossier, coeurs), ["Le présent contrat est conclu pour une durée de trois ans, renouvelable par tacite reconduction. " * 6] * 16
+    v.calculer(textes)  # premier passage à vide : chargement
+    durees = []
+    for _ in range(3):
+        debut = time.perf_counter()
+        v.calculer(textes)
+        durees.append(time.perf_counter() - debut)
+    return min(durees)

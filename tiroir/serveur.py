@@ -1,4 +1,4 @@
-"""Serveur local de l'interface. Il n'écoute que sur 127.0.0.1 et n'appelle jamais Internet."""
+"""Serveur local de l'interface. Il n'écoute que sur 127.0.0.1."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, assistant, nommage, regles, systeme, tableau, tableur
+from . import __version__, assistant, catalogue, nommage, regles, systeme, tableau, tableur
 from .traitement import COURRIEL, EXTENSIONS, Tiroir
 
 WEB = Path(__file__).with_name("web")
@@ -81,7 +81,7 @@ class Actions:
             "version": __version__, "pret": r["pret"], "reglages": r,
             "compte": {"verifier": n.get("verifier", 0) + n.get("erreur", 0), "classe": n.get("classe", 0), "doublon": n.get("doublon", 0),
                        "file": sum(n.get(s, 0) for s in ("attente", "lecture", "attente_ia", "ia"))},
-            "en_cours": en_cours, "passages": t.passages.etat(), "ia": ia, "modeles_dossier": str(t.dossier / "modeles"),
+            "en_cours": en_cours, "passages": t.passages.etat(), "ia": ia, "modeles_dossier": str(t.dossier / "modeles"), "telechargement": t.telechargement.etat(),
             "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
             "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
             "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
@@ -342,6 +342,39 @@ class Actions:
         self.t.ia.adapter(res)
         return res
 
+    def catalogue(self, req) -> dict:
+        try:
+            return self.t.modeles_conseilles()
+        except RuntimeError as e:
+            raise Refus(503, "Cet ordinateur n'a pas pu être mesuré. Réessayez dans un moment.") from e
+
+    def telecharger(self, req) -> dict:
+        """Seulement un modèle de la liste, et seulement si cet ordinateur peut le faire tourner."""
+        ident = req.json().get("id")
+        m = next((m for m in self.catalogue(req)["modeles"] if m["id"] == ident), None)
+        if not m:
+            raise Refus(404, "Ce modèle n'est pas dans la liste.")
+        if m["etat"] == "impossible":
+            raise Refus(409, m["raison"])
+        self.t.telechargement.demander(ident)
+        return self.etat(req)
+
+    def annuler_telechargement(self, req) -> dict:
+        self.t.telechargement.annuler()
+        return self.etat(req)
+
+    def supprimer_modele(self, req, ident) -> dict:
+        m = catalogue.PAR_ID.get(ident)
+        f = m and self.t.dossier / "modeles" / m["fichier"]
+        if not f or not f.is_file():
+            raise Refus(404, "Ce modèle n'est pas sur cet ordinateur.")
+        self.t.ia.eteindre()
+        f.unlink()
+        self.t.ia.regler(auto=True)
+        self.t.ia.adapter()
+        self.t.prevenir()
+        return self.etat(req)
+
     def connecter(self, req) -> dict:
         """Avec un modèle : le choix de l'utilisateur. Sans modèle : Tiroir choisit."""
         c, modeles = req.json(), self.t.ia.modeles()
@@ -454,6 +487,7 @@ ROUTES = [
     ("PUT", r"/api/reglages", "reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
     ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), ("GET", r"/api/demarrage", "demarrage"), ("POST", r"/api/demarrage", "demarrage"),
     ("GET", r"/api/ia/modeles", "modeles"), ("POST", r"/api/ia/connecter", "connecter"), ("POST", r"/api/ia/deconnecter", "deconnecter"),
+    ("GET", r"/api/ia/catalogue", "catalogue"), ("POST", r"/api/ia/telecharger", "telecharger"), ("DELETE", r"/api/ia/telecharger", "annuler_telechargement"), ("DELETE", r"/api/ia/modeles/([\w.-]+)", "supprimer_modele"),
     ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/conversations", "conversations"), ("DELETE", r"/api/conversations", "oublier_tout"),
     ("GET", r"/api/conversations/du-jour", "conversation_du_jour"), ("GET", r"/api/conversations/(\d+)", "conversation"), ("DELETE", r"/api/conversations/(\d+)", "oublier_conversation"),
     ("GET", r"/api/entree", "entree"), ("POST", r"/api/converser", "converser"), ("POST", r"/api/quitter", "quitter"), ("POST", r"/api/fenetre-fermee", "fenetre_fermee"),

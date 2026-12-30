@@ -148,3 +148,29 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
                 pass
         MENU.unlink(missing_ok=True)
         shutil.rmtree(DONNEES, ignore_errors=True)  # créé par cet essai, vérifié au départ
+
+
+def test_page_ia_selon_l_ordinateur(tmp_path):
+    """Modèle adapté coché d'avance, avertissement pour les autres, modèles impossibles grisés."""
+    assert registre(FICHE, "DisplayVersion") is None and not DONNEES.exists(), "un essai précédent a laissé des traces"
+    from fenetre_installateur import derouler
+
+    exe, dossier = fabriquer(__version__, tmp_path / "essai.exe"), tmp_path / "Tiroir"
+
+    def page(pc, **k):  # « mémoire, rythme, disque, cœurs » simulés
+        return derouler(exe, dossier, PROPRE | {"TIROIR_PC": pc, "OLLAMA_HOST": "127.0.0.1:9", "TIROIR_MODELES": "http://127.0.0.1:9"}, **k)
+
+    try:
+        lignes, _ = page("3.9,0.5,100,2")
+        assert [x["grisee"] for x in lignes] == [False, True, True, True, False] and lignes[4]["cochee"] and "sans IA - conseillé" in lignes[4]["texte"]
+        lignes, _ = page("7.8,0.5,100,4")
+        assert not any(x["grisee"] for x in lignes) and lignes[1]["cochee"] and "conseillé" in lignes[1]["texte"]
+        lignes, message = page("15.7,1,100,6", choix=0, valider=True)  # malgré l'avertissement
+        assert "conseillé" in lignes[3]["texte"] and lignes[0]["cochee"] and "déconseillé" in lignes[0]["texte"] and "invente" in message
+        assert (DONNEES / "modeles/a-telecharger.txt").read_text("utf-8") == "qwen3.5-0.8b"
+        i = lancer_service(dossier / "Tiroir.exe")  # à l'ouverture, Tiroir va chercher le modèle choisi
+        assert attendre(lambda: api(i, "GET", "/api/etat"))["telechargement"]["id"] == "qwen3.5-0.8b"
+    finally:
+        if (dossier / "Désinstaller Tiroir.exe").exists():
+            subprocess.run([dossier / "Désinstaller Tiroir.exe", "/S", "/DONNEES"], env=PROPRE, timeout=60)
+            attendre(lambda: not DONNEES.exists() and registre(FICHE, "DisplayVersion") is None, 30)

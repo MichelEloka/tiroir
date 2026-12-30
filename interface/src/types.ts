@@ -79,6 +79,7 @@ export interface Etat {
   en_cours: { id: number; origine: string; statut: Statut; source: string }[]
   ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
   modeles_dossier: string
+  telechargement: { id: string; nom: string; fait: number; total: number; erreur: string } | null
   passages: { passages: number; attente: number; souvenirs: number; sens: boolean }
   prochain: string | null
   message: string
@@ -88,6 +89,13 @@ export interface Etat {
   proposes: { entree: string; sortie: string }
   echeances: Doc[]
 }
+
+/** Modèle essayé avec Tiroir, avec l'avis calculé pour cet ordinateur. */
+export interface ModeleConseille {
+  id: string; nom: string; surnom: string; fichier: string; taille: number; attente: string; justes: number; sur: number
+  etat: 'conseille' | 'possible' | 'prudence' | 'impossible'; raison: string; present: boolean
+}
+export interface Catalogue { pc: string; modeles: ModeleConseille[] }
 
 export interface ModeleIa { moteur: string; modele: string; nom: string; taille: number; avis: 'adapte' | 'juste' | 'lourd' }
 

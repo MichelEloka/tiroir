@@ -34,6 +34,7 @@ VIDES = set(
 )
 
 
+BOUCLE = re.compile(r"(.{12,190}?)\s*\1\s*\1$", re.DOTALL)
 DOCUMENTS, BUDGET = 5, 4000  # au plus par réponse ; le budget est en lettres, pour rester rapide sans carte graphique
 
 
@@ -179,11 +180,13 @@ def comprendre(question: str, emetteurs: list[str], jour: date | None = None) ->
             f[f"{recu}_du"], fin = f.pop("du"), f.pop("au")
             f[f"{recu}_au"] = fin if "T" in fin else f"{fin}T23:59:59"
 
-    a_payer = prendre("en retard|echues?|depassees?")
-    if a_payer:
+    suppose = set()  # ce que les mots laissent deviner sans le dire : « combien », « dois-je » font penser à des factures
+    if prendre("en retard|echues?|depassees?"):
         f["retard"] = True
-    elif prendre("impaye(?:e|s|es)?|non (?:paye|regle)(?:e|s|es)?|pas (?:encore )?(?:paye|regle)(?:e|s|es)?|(?:reste )?a (?:payer|regler)|dois je(?: payer)?|je dois|devons nous|nous devons"):
+    elif m := prendre("impaye(?:e|s|es)?|non (?:paye|regle)(?:e|s|es)?|pas (?:encore )?(?:paye|regle)(?:e|s|es)?|(?:reste )?a (?:payer|regler)|dois je(?: payer)?|je dois|devons nous|nous devons"):
         f["suivi"] = "a_payer"
+        if re.search("dois|devons", m[0]) and "payer" not in m[0]:
+            suppose.add("suivi")
     elif prendre("payees|reglees"):
         f["suivi"] = "payee"
     elif prendre("en attente"):
@@ -198,8 +201,9 @@ def comprendre(question: str, emetteurs: list[str], jour: date | None = None) ->
         if mot in MOTS_TYPES:
             f["type"] = MOTS_TYPES[mot]
             break
-    if f.get("retard") or f.get("suivi") in ("a_payer", "payee"):
-        f.setdefault("type", "facture")
+    if "type" not in f and (f.get("retard") or f.get("suivi") in ("a_payer", "payee")):
+        f["type"] = "facture"
+        suppose |= {"type", "suivi", "retard"}
     reste = [m for m in q.split() if m not in VIDES and m not in MOTS_TYPES and (len(m) > 1 or m.isdigit())]
     # « combien ai-je dépensé » veut une somme ; « combien de factures » veut un nombre
     if conversation:
@@ -209,14 +213,18 @@ def comprendre(question: str, emetteurs: list[str], jour: date | None = None) ->
         but, reste = "source", [m for m in reste if m not in MOTS_SOURCE]
     elif total or (combien and "type" not in f) or (combien and f.get("suivi") == "a_payer" and not re.search(r"combien de facture", cle(question))):
         but = "total"
-        f.setdefault("type", "facture")
+        if "type" not in f:
+            f["type"] = "facture"
+            suppose |= {"type", "suivi", "retard"}
     elif combien:
         but = "nombre"
     elif lister or f:
         but = "liste"
     else:
         but = ""
-    return {"filtres": f, "but": but, "reste": reste, "periode": libelles[0] if libelles else "", "recu": recu if any(k.endswith("_du") for k in f) else ""}
+    if reste:  # « quelle somme me rendra-t-on en partant ? » : la réponse est dans le bail, pas dans une facture
+        f = {k: v for k, v in f.items() if k not in suppose}
+    return {"filtres": f, "suppose": suppose, "but": but, "reste": reste, "periode": libelles[0] if libelles else "", "recu": recu if any(k.endswith("_du") for k in f) else ""}
 
 
 def euros(v: float) -> str:
@@ -437,6 +445,9 @@ def repondre(base: Base, ia: Ia, passages, question: str, joints: list[int], con
         ia.adapter()  # un modèle vient peut-être d'être ajouté
     disponible = ia.disponible()
     methode, texte, sources, montres = "ia", "", [], {}
+    if c["but"] == "total" and c["suppose"] and c["filtres"].get("emetteur") and not c["reste"] and not tableau.lister(base, c["filtres"], 1)["documents"]:
+        # aucune facture de cet expéditeur, mais une lettre de relance peut donner la somme
+        c = {**c, "but": "", "reste": cle(c["filtres"]["emetteur"]).split(), "filtres": {k: v for k, v in c["filtres"].items() if k not in c["suppose"]}}
 
     nommes, inconnu = ([], "") if joints or note or c["but"] == "conversation" else documents_nommes(base, question, c["filtres"])
     if note:
@@ -510,6 +521,8 @@ def repondre(base: Base, ia: Ia, passages, question: str, joints: list[int], con
                 for bout in ia.flux(messages, maxi=350):
                     texte += bout
                     yield {"texte": bout}
+                    if bout.strip()[-1:] in (".", "!", "?") and BOUCLE.search(texte[-600:]):
+                        break  # un petit modèle répète parfois la même phrase sans fin
             except IaIndisponible as e:
                 texte += str(e)
                 yield {"texte": str(e)}
