@@ -261,7 +261,12 @@ Function AfficherAvertissement
     ${NSD_SetText} $Avertissement ""
   ${Else}
     SetCtlColors $Avertissement 0x1F2A28 transparent
-    ${NSD_SetText} $Avertissement "S'il faut le télécharger, Tiroir le fera à son ouverture, pendant que vous travaillez. Vos documents ne quittent jamais cet ordinateur."
+    ReadINIStr $0 "$Conseil" "$ChoixIa" "raison"
+    ${If} $0 == ""
+      ${NSD_SetText} $Avertissement "S'il faut le télécharger, Tiroir le fera à son ouverture, pendant que vous travaillez. Vos documents ne quittent jamais cet ordinateur."
+    ${Else} ; conseillé faute de mieux : il garde son avertissement
+      ${NSD_SetText} $Avertissement "$0 S'il faut le télécharger, Tiroir le fera à son ouverture."
+    ${EndIf}
   ${EndIf}
   ShowWindow $Avertissement ${SW_HIDE} ; efface l'ancien texte, le fond étant transparent
   ShowWindow $Avertissement ${SW_SHOW}

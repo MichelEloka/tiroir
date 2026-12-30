@@ -201,9 +201,9 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
         <h2>Libérer la mémoire après</h2>
         <Choix nom="Mise en veille" valeur={String(ia.repos)} changer={(v) => changer({ ia: { repos: Number(v) } })} options={[['30', '30 secondes'], ['120', '2 minutes'], ['600', '10 minutes']]} />
       </section>
-      <label className="ligne-reglage"><span><strong>Utiliser la carte graphique s’il y en a une</strong><small>Plus rapide. Sinon, l’IA utilise seulement le processeur.</small></span>
+      {ia.moteur === 'ollama' && <label className="ligne-reglage"><span><strong>Utiliser la carte graphique s’il y en a une</strong><small>Ollama répond plus vite avec elle. Le moteur intégré à Tiroir, lui, utilise seulement le processeur.</small></span>
         <Interrupteur nom="Utiliser la carte graphique" actif={ia.carte_graphique} changer={(v) => changer({ ia: { carte_graphique: v } })} />
-      </label>
+      </label>}
     </div>
   )
 }
@@ -237,7 +237,7 @@ function Catalogue({ rafraichir }: { rafraichir: () => Promise<unknown> }) {
               <div>
                 <strong title={m.fichier}>{m.nom} <span className="parametres">{m.parametres}</span> <span className={`niveau n-${m.etat}`}>{NIVEAUX[m.etat]}</span></strong>
                 <small>{m.surnom}, {taille(m.taille)}. {m.etat === 'impossible' ? m.raison : `Environ ${m.attente} par réponse, ${m.justes} bonnes réponses sur ${m.sur} à nos essais.`}</small>
-                {averti === m.id && <p className="bandeau">{m.raison}</p>}
+                {(averti === m.id || (m.etat === 'conseille' && m.raison)) && <p className="bandeau">{m.raison}</p>}
                 {enCours && (t.erreur ? <p className="bandeau">{t.erreur}</p> : <progress value={t.fait} max={t.total} aria-label="Téléchargement" />)}
               </div>
               {enCours ? <>
@@ -277,7 +277,7 @@ function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => P
         <Bouton genre="discret" onClick={async () => { await tenter(() => envoyer('/api/maj/annuler')); await relire() }}>Annuler</Bouton>
       </> : maj.version ? <Bouton genre="principal" icone={Download} disabled={cherche} onClick={chercher}>Voir la mise à jour</Bouton>
         : <Bouton icone={RefreshCw} disabled={cherche} onClick={chercher}>{cherche ? 'Recherche…' : 'Chercher une mise à jour'}</Bouton>}
-      <div className="ligne-reglage"><span><strong>Vérifier à l’ouverture de Tiroir</strong><small>Tiroir lit la liste des versions sur GitHub. Il n’envoie rien sur vous ni sur vos documents, et n’installe rien sans votre accord.</small></span>
+      <div className="ligne-reglage"><span><strong>Vérifier à l’ouverture de Tiroir</strong><small>Tiroir regarde sur Internet s’il existe une version plus récente. Il n’envoie rien sur vous ni sur vos documents, et n’installe rien sans votre accord.</small></span>
         <Interrupteur nom="Vérifier à l’ouverture de Tiroir" actif={etat.reglages.maj.auto} changer={(auto) => changer({ maj: { auto } })} />
       </div>
     </section>

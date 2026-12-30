@@ -171,8 +171,10 @@ def test_page_ia_selon_l_ordinateur(tmp_path):
         return derouler(exe, dossier, PROPRE | {"TIROIR_PC": pc, "OLLAMA_HOST": "127.0.0.1:9", "TIROIR_MODELES": "http://127.0.0.1:9"}, **k)
 
     try:
-        lignes, _ = page("3.9,0.5,100,2")
-        assert [x["grisee"] for x in lignes] == [False, True, True, True, False] and lignes[4]["cochee"] and "sans IA - conseillé" in lignes[4]["texte"]
+        lignes, message = page("3.9,0.5,100,2")
+        assert [x["grisee"] for x in lignes] == [False, True, True, True, False] and lignes[0]["cochee"] and " - conseillé" in lignes[0]["texte"] and "vérifiez" in message
+        lignes, _ = page("3.9,0.2,100,2")  # trop lent en plus d'être petit
+        assert lignes[4]["cochee"] and "sans IA - conseillé" in lignes[4]["texte"]
         lignes, _ = page("7.8,0.5,100,4")
         assert not any(x["grisee"] for x in lignes) and lignes[1]["cochee"] and "conseillé" in lignes[1]["texte"]
         lignes, message = page("15.7,1,100,6", choix=0, valider=True)  # malgré l'avertissement

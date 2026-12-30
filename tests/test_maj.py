@@ -117,7 +117,7 @@ def test_sans_internet(t, github, monkeypatch, panne):
     assert t.maj.etat()["erreur"] == "" and not t.maj.etat()["proposer"]
     if panne == "illisible":
         return  # une réponse inattendue ne propose rien
-    with pytest.raises(telechargement.Refuse, match="connexion à Internet" if panne == "absent" else "GitHub"):
+    with pytest.raises(telechargement.Refuse, match="connexion à Internet" if panne == "absent" else "site des mises à jour"):
         t.maj.verifier()
 
 
@@ -311,7 +311,7 @@ def test_routes(t, github, s):  # noqa: F811
     assert appel(s, "POST", "/api/maj/verifier", {"auto": True})[0].status == 200 and github.demandes == []
     github.panne = 500
     r, e = appel(s, "POST", "/api/maj/verifier", {})
-    assert r.status == 503 and "GitHub" in e["erreur"]
+    assert r.status == 503 and "site des mises à jour" in e["erreur"]
     assert appel(s, "POST", "/api/maj/autre", {})[0].status == 404
 
 
