@@ -1,4 +1,4 @@
-import { BarChart3, Download, FolderOpen, House, MessageCircle, Moon, Search, SearchCheck, SlidersHorizontal, Sun, type LucideIcon } from 'lucide-react'
+import { BarChart3, ChevronRight, Download, FolderOpen, House, MessageCircle, Moon, Search, SearchCheck, SlidersHorizontal, Sun, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { BoutonAnalyse } from './Analyse'
 import { api, envoyer } from './api'
@@ -91,9 +91,10 @@ function TemoinMessagerie() {
     fermee: 'Fermé, à rouvrir', panne: 'Ne répond plus', a_connecter: 'Non connecté', impossible: 'Non connecté', absente: 'Non connectée',
   }
   return (
-    <a className={`temoin messagerie ${lien.etat}`} href="#/reglages/messagerie" aria-label={`${lien.nom} : ${dit[lien.etat]}`}>
+    <a className={`temoin messagerie ${lien.etat}`} href="#/reglages/messagerie" title="Ouvrir les réglages de la messagerie" aria-label={`${lien.nom} : ${dit[lien.etat]}. Ouvrir ses réglages`}>
       <span className="voyant" aria-hidden />
       <span><strong>{lien.nom}</strong><small>{dit[lien.etat]}</small></span>
+      <ChevronRight size={16} aria-hidden />
     </a>
   )
 }

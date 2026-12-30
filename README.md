@@ -97,7 +97,7 @@ Ni Word, ni Excel, ni Outlook ne sont nécessaires. Les autres fichiers restent 
 
 ## Messagerie
 
-Dans Réglages > Messagerie, Tiroir prend les documents reçus par e-mail. Il surveille les adresses, les titres, ou les deux :
+Tiroir prend les documents reçus par e-mail. Il propose de relier la messagerie dès le premier lancement, et tout se règle ensuite dans Réglages > Messagerie. Il surveille les adresses, les titres, ou les deux :
 
 | On écrit | Tiroir prend |
 |---|---|

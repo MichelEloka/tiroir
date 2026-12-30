@@ -73,6 +73,7 @@ def test_parcours_complet_dans_le_navigateur():
         suite.click()
         page.get_by_label("Dossier de sortie").fill(str(d / "sortie"))
         suite.click()
+        page.get_by_role("button", name="Passer cette étape").click()  # la messagerie
         page.get_by_role("radio", name="À la demande").click()
         suite.click()
         page.get_by_role("button", name="+ Montant TTC").click()
@@ -283,6 +284,7 @@ def test_noms_e_mails_heures_et_transfert_des_reglages(tmp_path):
         suite.click()
         page.get_by_label("Dossier de sortie").fill(str(d / "sortie"))
         suite.click()
+        page.get_by_role("button", name="Passer cette étape").click()  # la messagerie
         assert page.get_by_role("radio", name="Mercredi").is_checked() and page.locator("input[type=time]").input_value() == "03:30"
         suite.click()
         page.get_by_role("button", name="Ouvrir Tiroir").click()
@@ -290,6 +292,52 @@ def test_noms_e_mails_heures_et_transfert_des_reglages(tmp_path):
         r = api(i, "GET", "/api/etat")["reglages"]
         assert r["frequence"]["heure"] == "03:30" and r["messagerie"]["filtres"][0]["titre"] == "^(facture|devis)" and not r["messagerie"]["actif"]
         assert r["entree"] == str(d / "entree")
+        assert page.erreurs == [] and page.exterieur == []
+
+
+def test_premier_lancement_relie_la_messagerie(tmp_path):
+    """Relier sa messagerie dès le début, choisir les e-mails avec l'aide, et pouvoir passer chaque étape."""
+    boite = tmp_path / "Thunderbird"
+    (boite / "Profiles/essai/Mail").mkdir(parents=True)
+    (boite / "profiles.ini").write_text("[Profile0]\nPath=Profiles/essai\nIsRelative=1\nDefault=1\n", "utf-8")
+    with service(APPDATA=str(tmp_path)) as (d, i, p), fenetre(i, 1040, 640) as page:
+        api(i, "PUT", "/api/reglages", {"entree": str(d / "entree"), "sortie": str(d / "sortie")})
+        page.reload()
+        passer, suite = page.get_by_role("button", name="Passer cette étape"), page.get_by_role("button", name="Continuer")
+        page.get_by_label("Dossier d’entrée").fill("n'importe quoi")
+        passer.click()  # ce qui était écrit est oublié
+        passer.click()
+        page.get_by_role("heading", name="Prendre aussi vos e-mails ?").wait_for()
+        assert suite.count() == 0
+        page.locator("li", has_text="Thunderbird").get_by_role("button", name="Connecter").click()
+
+        # une fois reliée : ses e-mails, déjà réglés sur les titres les plus courants, avec la même aide que dans les réglages
+        titre = page.get_by_label("Titre contenant")
+        titre.wait_for()
+        assert titre.input_value() == "facture, devis" and passer.count() == 0
+        page.get_by_role("button", name="Comment ça marche ?").click()
+        page.locator(".verdict.oui").wait_for()
+        page.get_by_role("button", name="J’ai compris").click()
+        page.get_by_role("radio", name="Les deux").click()
+        page.get_by_label("Adresse de l’expéditeur").fill("@assureur.fr")
+        titre.fill("^échéance")
+        page.locator(".filtre").get_by_label("Motif").check()
+        suite.click()
+        page.get_by_role("heading", name="À quel rythme ?").wait_for()
+        m = api(i, "GET", "/api/messagerie")["reglages"]
+        assert m["actif"] and m["client"] == "thunderbird" and m["surveiller"] == "deux"
+        assert m["filtres"] == [{"expediteur": "@assureur.fr", "titre": "^échéance", "motif": True}]
+
+        page.get_by_role("button", name="Retour").click()  # rien n'est perdu en revenant
+        assert titre.input_value() == "^échéance"
+        suite.click()
+        page.get_by_role("radio", name="À la demande").click()
+        passer.click()
+        page.get_by_role("button", name="+ Montant TTC").click()
+        passer.click()
+        page.locator(".temoin.messagerie", has_text="Thunderbird").wait_for()
+        r = api(i, "GET", "/api/etat")["reglages"]
+        assert r["pret"] and r["entree"] == str(d / "entree") and r["frequence"]["mode"] == "continu" and "ttc" not in json.dumps(r["modele"])
         assert page.erreurs == [] and page.exterieur == []
 
 

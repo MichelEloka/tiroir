@@ -1,5 +1,5 @@
 import { Check, CircleQuestionMark, FolderInput, MailOpen, MailPlus, Plus, RefreshCw, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, envoyer, useLecture } from '../api'
 import { Bouton, Choix, Dialogue, Interrupteur, OuvrirDossier } from '../composants'
 import { useTiroir } from '../contexte'
@@ -27,23 +27,7 @@ export function Messagerie() {
       <p>Tiroir peut prendre les documents reçus par e-mail. Il lit ce que votre logiciel de messagerie a déjà reçu sur cet ordinateur : aucun mot de passe, aucun serveur, et aucun e-mail n’est modifié.</p>
       <section>
         <h2>Votre messagerie</h2>
-        <ul className="modeles">
-          {clients.map((c) => {
-            const actif = r.actif && r.client === c.id
-            return (
-              <li key={c.id} className={actif ? 'actif' : c.utilisable ? '' : 'impossible'}>
-                <div>
-                  <strong>{c.nom}{actif && <span className={`etat-lien ${suivi.lien.etat}`}>{LIENS[suivi.lien.etat]}</span>}</strong>
-                  <small>{!c.utilisable ? 'Microsoft ne laisse aucun programme de l’ordinateur le lire. Faites glisser l’e-mail jusqu’au dossier d’entrée : Tiroir le prendra.'
-                    : c.id === 'outlook' ? 'Lu quand Outlook est ouvert. Tiroir ne l’ouvre jamais lui-même.' : 'Lu même quand Thunderbird est fermé.'}</small>
-                </div>
-                {c.utilisable && (actif ? <Bouton genre="danger" onClick={() => changer({ actif: false }, 'Messagerie déconnectée.')}>Déconnecter</Bouton>
-                  : <Bouton genre={r.actif ? 'simple' : 'principal'} onClick={() => changer({ actif: true, client: c.id }, 'Messagerie connectée.')}>Connecter</Bouton>)}
-              </li>
-            )
-          })}
-          {!clients.length && <li className="discret">Ni Outlook ni Thunderbird sur cet ordinateur. Vous pouvez toujours déposer un e-mail enregistré (.eml ou .msg) dans Tiroir.</li>}
-        </ul>
+        <Messageries clients={clients} r={r} changer={changer} />
         {nouveau && <div className="rangee"><OuvrirDossier lieu="entree" bouton={FolderInput}>Ouvrir {etat.reglages.autres.length ? 'un' : 'le'} dossier d’entrée</OuvrirDossier></div>}
       </section>
       {r.actif && <>
@@ -71,55 +55,108 @@ export function Messagerie() {
   )
 }
 
+type Changer = (corps: Partial<ReglagesMessagerie>, message?: string) => Promise<void>
+/** Les logiciels de messagerie de cet ordinateur, et ce que Tiroir peut en lire. */
+export function Messageries({ clients, r, changer }: { clients: M['clients']; r: ReglagesMessagerie; changer: Changer }) {
+  const { etat } = useTiroir()
+  return (
+    <ul className="modeles">
+      {clients.map((c) => {
+        const actif = r.actif && r.client === c.id
+        return (
+          <li key={c.id} className={actif ? 'actif' : c.utilisable ? '' : 'impossible'}>
+            <div>
+              <strong>{c.nom}{actif && <span className={`etat-lien ${etat.messagerie.lien.etat}`}>{LIENS[etat.messagerie.lien.etat]}</span>}</strong>
+              <small>{!c.utilisable ? 'Microsoft ne laisse aucun programme de l’ordinateur le lire. Faites glisser l’e-mail jusqu’au dossier d’entrée : Tiroir le prendra.'
+                : c.id === 'outlook' ? 'Lu quand Outlook est ouvert. Tiroir ne l’ouvre jamais lui-même.' : 'Lu même quand Thunderbird est fermé.'}</small>
+            </div>
+            {c.utilisable && (actif ? <Bouton genre="danger" onClick={() => changer({ actif: false }, 'Messagerie déconnectée.')}>Déconnecter</Bouton>
+              : <Bouton genre={r.actif ? 'simple' : 'principal'} onClick={() => changer({ actif: true, client: c.id }, 'Messagerie connectée.')}>Connecter</Bouton>)}
+          </li>
+        )
+      })}
+      {!clients.length && <li className="discret">Ni Outlook ni Thunderbird sur cet ordinateur. Vous pouvez toujours déposer un e-mail enregistré (.eml ou .msg) dans Tiroir.</li>}
+    </ul>
+  )
+}
+
 type Surveiller = ReglagesMessagerie['surveiller']
 const CHOIX: [Surveiller, string][] = [['expediteurs', 'Les adresses'], ['titres', 'Les titres'], ['deux', 'Les deux']]
-const EXPLIQUE: Record<Surveiller, string> = {
+export const EXPLIQUE: Record<Surveiller, string> = {
   expediteurs: 'Un e-mail est pris si son adresse correspond à une des lignes, quel que soit son titre.',
   titres: 'Un e-mail est pris si son titre correspond à une des lignes, quel que soit son expéditeur.',
   deux: 'Un e-mail est pris s’il correspond à une des lignes : l’adresse et le titre. Laissez vide ce qui ne compte pas.',
 }
 
-function Filtres({ r, changer }: { r: ReglagesMessagerie; changer: (c: Partial<ReglagesMessagerie>, message?: string) => Promise<void> }) {
-  const [surveiller, setSurveiller] = useState(r.surveiller)
-  const [lignes, setLignes] = useState(r.filtres.length ? r.filtres : [VIDE])
+export interface Choisis { surveiller: Surveiller; lignes: FiltreMail[] }
+/** Les lignes remplies, sans la colonne que l'on ne surveille pas. */
+export const utiles = ({ surveiller, lignes }: Choisis): FiltreMail[] => lignes
+  .map((l) => ({ expediteur: surveiller !== 'titres' ? l.expediteur.trim() : '', titre: surveiller !== 'expediteurs' ? l.titre.trim() : '', motif: !!l.motif }))
+  .filter((l) => l.expediteur || l.titre)
+
+export function TitreFiltres() {
   const [aide, setAide] = useState(false)
+  return (
+    <header className="titre-aide">
+      <h2>Quels e-mails prendre ?</h2>
+      <Bouton genre="discret" icone={CircleQuestionMark} onClick={() => setAide(true)}>Comment ça marche ?</Bouton>
+      {aide && <AideFiltres fermer={() => setAide(false)} />}
+    </header>
+  )
+}
+
+/** Adresses et titres à surveiller, une ligne par cas. */
+export function LignesFiltres({ choisis, changer, children }: { choisis: Choisis; changer: (c: Choisis) => void; children?: ReactNode }) {
+  const { surveiller, lignes } = choisis
   const adresses = surveiller !== 'titres', titres = surveiller !== 'expediteurs'
-  const utiles = lignes.map((l) => ({ expediteur: adresses ? l.expediteur.trim() : '', titre: titres ? l.titre.trim() : '', motif: !!l.motif })).filter((l) => l.expediteur || l.titre)
-  const change = surveiller !== r.surveiller || JSON.stringify(utiles) !== JSON.stringify(r.filtres.map((l) => ({ expediteur: l.expediteur, titre: l.titre, motif: !!l.motif })))
-  const modifier = (i: number, x: Partial<FiltreMail>) => setLignes(lignes.map((l, k) => (k === i ? { ...l, ...x } : l)))
+  const poser = (l: FiltreMail[]) => changer({ surveiller, lignes: l })
+  const modifier = (i: number, x: Partial<FiltreMail>) => poser(lignes.map((l, k) => (k === i ? { ...l, ...x } : l)))
+  return (
+    <>
+      <div className="rangee"><span>Tiroir surveille</span><Choix nom="Ce que Tiroir surveille" valeur={surveiller} changer={(s) => changer({ surveiller: s, lignes })} options={CHOIX} /></div>
+      {lignes.map((l, i) => (
+        <div key={i} className={`filtre ${surveiller === 'deux' ? '' : 'seul'}`}>
+          {adresses && <label><span>Adresse de l’expéditeur</span><input value={l.expediteur} spellCheck={false} placeholder={l.motif ? '@(fournisseur|assureur)\\.fr$' : 'compta@fournisseur.fr, @assureur.fr'} onChange={(e) => modifier(i, { expediteur: e.target.value })} /></label>}
+          {titres && <label><span>Titre contenant</span><input value={l.titre} spellCheck={false} placeholder={l.motif ? '^facture|devis' : 'facture, devis'} onChange={(e) => modifier(i, { titre: e.target.value })} /></label>}
+          <label className="motif" title="La ligne est un motif (regex)"><input type="checkbox" checked={!!l.motif} onChange={(e) => modifier(i, { motif: e.target.checked })} />Motif</label>
+          <Bouton genre="discret" icone={X} aria-label="Retirer cette ligne" disabled={lignes.length === 1 && !utiles(choisis).length} onClick={() => poser(lignes.length > 1 ? lignes.filter((_, k) => k !== i) : [VIDE])} />
+        </div>
+      ))}
+      <div className="rangee">
+        <Bouton icone={Plus} onClick={() => poser([...lignes, VIDE])}>Ajouter une ligne</Bouton>
+        {children}
+      </div>
+    </>
+  )
+}
+
+export function ToutPrendre({ r, changer }: { r: ReglagesMessagerie; changer: Changer }) {
+  return (
+    <div className="ligne-reglage"><span><strong>Tous les e-mails avec une pièce jointe</strong><small>Quel que soit l’expéditeur. Déconseillé si vous recevez beaucoup de publicité.</small></span>
+      <Interrupteur nom="Tous les e-mails avec une pièce jointe" actif={r.tous} changer={(tous) => changer({ tous })} />
+    </div>
+  )
+}
+
+function Filtres({ r, changer }: { r: ReglagesMessagerie; changer: Changer }) {
+  const [choisis, setChoisis] = useState<Choisis>({ surveiller: r.surveiller, lignes: r.filtres.length ? r.filtres : [VIDE] })
+  const { surveiller } = choisis, filtres = utiles(choisis)
+  const change = surveiller !== r.surveiller || JSON.stringify(filtres) !== JSON.stringify(r.filtres.map((l) => ({ expediteur: l.expediteur, titre: l.titre, motif: !!l.motif })))
   return (
     <section>
-      <header className="titre-aide">
-        <h2>Quels e-mails prendre ?</h2>
-        <Bouton genre="discret" icone={CircleQuestionMark} onClick={() => setAide(true)}>Comment ça marche ?</Bouton>
-      </header>
+      <TitreFiltres />
       {!r.tous && !r.filtres.length && <p className="bandeau"><MailPlus size={18} aria-hidden />Pour l’instant, Tiroir ne prend que le dossier « Tiroir » de votre messagerie. Indiquez une adresse ou un titre pour en prendre d’autres.</p>}
-      <form className="filtres" onSubmit={(e) => { e.preventDefault(); void changer({ surveiller, filtres: utiles }, 'Choix enregistré. Les derniers e-mails vont être relus.') }}>
+      <form className="filtres" onSubmit={(e) => { e.preventDefault(); void changer({ surveiller, filtres }, 'Choix enregistré. Les derniers e-mails vont être relus.') }}>
         <fieldset disabled={r.tous}>
-          <div className="rangee"><span>Tiroir surveille</span><Choix nom="Ce que Tiroir surveille" valeur={surveiller} changer={setSurveiller} options={CHOIX} /></div>
-          {lignes.map((l, i) => (
-            <div key={i} className={`filtre ${surveiller === 'deux' ? '' : 'seul'}`}>
-              {adresses && <label><span>Adresse de l’expéditeur</span><input value={l.expediteur} spellCheck={false} placeholder={l.motif ? '@(fournisseur|assureur)\\.fr$' : 'compta@fournisseur.fr, @assureur.fr'} onChange={(e) => modifier(i, { expediteur: e.target.value })} /></label>}
-              {titres && <label><span>Titre contenant</span><input value={l.titre} spellCheck={false} placeholder={l.motif ? '^facture|devis' : 'facture, devis'} onChange={(e) => modifier(i, { titre: e.target.value })} /></label>}
-              <label className="motif" title="La ligne est un motif (regex)"><input type="checkbox" checked={!!l.motif} onChange={(e) => modifier(i, { motif: e.target.checked })} />Motif</label>
-              <Bouton genre="discret" icone={X} aria-label="Retirer cette ligne" disabled={lignes.length === 1 && !utiles.length} onClick={() => setLignes(lignes.length > 1 ? lignes.filter((_, k) => k !== i) : [VIDE])} />
-            </div>
-          ))}
-          <div className="rangee">
-            <Bouton icone={Plus} onClick={() => setLignes([...lignes, VIDE])}>Ajouter une ligne</Bouton>
-            {change && <Bouton genre="principal" type="submit">Enregistrer</Bouton>}
-          </div>
+          <LignesFiltres choisis={choisis} changer={setChoisis}>{change && <Bouton genre="principal" type="submit">Enregistrer</Bouton>}</LignesFiltres>
         </fieldset>
       </form>
       <p className="discret">{EXPLIQUE[surveiller]}</p>
-      <div className="ligne-reglage"><span><strong>Tous les e-mails avec une pièce jointe</strong><small>Quel que soit l’expéditeur. Déconseillé si vous recevez beaucoup de publicité.</small></span>
-        <Interrupteur nom="Tous les e-mails avec une pièce jointe" actif={r.tous} changer={(tous) => changer({ tous })} />
-      </div>
+      <ToutPrendre r={r} changer={changer} />
       <div className="ligne-reglage"><span><strong>Garder aussi le texte de l’e-mail</strong><small>Sinon, seules les pièces jointes deviennent des documents. Un e-mail sans pièce jointe est toujours gardé.</small></span>
         <Interrupteur nom="Garder aussi le texte de l’e-mail" actif={r.texte} changer={(texte) => changer({ texte })} />
       </div>
       <p className="discret">Astuce : créez dans votre messagerie un dossier nommé « Tiroir ». Tout e-mail que vous y glissez est pris, sans autre réglage.</p>
-      {aide && <AideFiltres fermer={() => setAide(false)} />}
     </section>
   )
 }

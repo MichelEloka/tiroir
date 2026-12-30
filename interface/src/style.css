@@ -199,8 +199,10 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .temoin small { color: rgb(251 247 234 / 0.74); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .temoin .interrupteur { background: rgb(251 247 234 / 0.28); }
 .temoin .interrupteur[aria-checked='true'] { background: #35a896; }
-a.temoin { grid-template-columns: 9px minmax(0, 1fr); color: inherit; text-decoration: none; line-height: 1.35; }
+a.temoin { color: inherit; text-decoration: none; line-height: 1.35; }
 a.temoin:hover { background: rgb(0 0 0 / 0.36); }
+a.temoin > svg { opacity: 0.6; transition: transform 0.15s; }
+a.temoin:hover > svg { opacity: 1; transform: translateX(2px); }
 .temoin.connectee .voyant { background: #5be0a7; }
 .temoin.fermee, .temoin.panne { box-shadow: inset 0 0 0 1.5px #ff9d3f; }
 .temoin.fermee .voyant, .temoin.panne .voyant { background: #ff9d3f; }
@@ -723,6 +725,8 @@ progress::-webkit-progress-value { border-radius: 99px; background: var(--action
 .bienvenue .choix-dossier, .bienvenue .frequence, .bienvenue .constructeur { margin-top: 14px; }
 .bienvenue .bas { position: sticky; bottom: 0; margin-top: 8px; padding: 16px 0 18px; background: linear-gradient(transparent, var(--fond) 14px); }
 .etape { font-weight: 600; }
+.etape-messagerie { display: grid; gap: 12px; padding: 18px 20px; border-radius: var(--r); background: var(--surface); box-shadow: var(--ombre); }
+.etape-messagerie h2 { font-size: 19px; }
 
 /* ------------------------------------------------------------------ fenêtres et messages */
 .attente { display: grid; place-content: center; justify-items: center; gap: 18px; min-height: 100vh; }

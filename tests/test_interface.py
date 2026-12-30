@@ -165,8 +165,8 @@ def test_alertes_messagerie_et_dossier_principal():
 
     with service() as (d, i, p), fenetre(i) as page:
         # « Veiller en arrière-plan » est proposé dès le premier lancement
-        for _ in range(2):
-            page.get_by_role("button", name="Continuer").click()
+        for _ in range(3):
+            page.get_by_role("button", name="Passer cette étape").click()
         assert page.get_by_role("switch", name="Veiller en arrière-plan").get_attribute("aria-checked") == "true"
         assert not (d / "demarrage.txt").exists()
 
@@ -206,6 +206,10 @@ def test_alertes_messagerie_et_dossier_principal():
         attendre(lambda: page.evaluate("appels") == ["devant"], 5)
         page.get_by_role("switch", name=re.compile("source")).click()
         attendre(lambda: api(i, "GET", "/api/etat")["reglages"]["alertes"] == {"documents": True, "echeances": True, "sources": False})
+
+        page.locator(".temoin.messagerie").click()  # le témoin du menu mène aux réglages de la messagerie
+        page.get_by_role("tab", name="Messagerie", selected=True).wait_for()
+        page.get_by_role("heading", name="Votre messagerie").wait_for()
 
         # les fichiers glissés vont dans le dossier principal, même s'il n'est la sortie d'aucun dossier d'entrée
         api(i, "PUT", "/api/reglages", {"principale": str(d / "glisses"), "entree": str(d / "entree"), "sortie": str(d / "sortie")})
