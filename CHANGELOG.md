@@ -5,7 +5,7 @@ Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). 
 ## 0.8.1 — 30 décembre 2026
 
 - Sur un ordinateur de moins de 8 Go de mémoire, Tiroir conseille maintenant le plus petit modèle d'IA, « Minimal », au lieu de s'en passer. Il se trompe plus souvent que les autres : vérifiez toujours le document montré.
-- Le réglage de la carte graphique n'apparaît que s'il sert, avec Ollama. L'IA livrée avec Tiroir utilise seulement le processeur.
+- Le réglage de la carte graphique n'apparaît plus quand il ne sert à rien : l'IA livrée avec Tiroir utilise seulement le processeur.
 
 ## 0.8.0 — 30 décembre 2026
 
