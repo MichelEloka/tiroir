@@ -85,6 +85,7 @@ export async function converser(question: string, joints: number[], recevoir: (e
 export interface Evenement {
   attente?: boolean
   sources?: import('./types').Doc[]
+  extraits?: Record<number, import('./types').Extrait>
   methode?: 'calcul' | 'recherche' | 'ia'
   texte?: string
   fin?: boolean

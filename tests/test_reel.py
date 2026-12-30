@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import re
 import shutil
 import time
 
@@ -102,5 +103,28 @@ def test_parcours_complet_dans_le_navigateur():
         page.keyboard.press("Escape")
         page.get_by_label("Votre question").press("Enter")
         page.locator(".message.assistant", has_text="350,00 €").wait_for()
+
+        # la mémoire de l'assistant : retrouver par le sens, dire d'où cela vient, ouvrir au bon endroit
+        attendre(lambda: (p := api(i, "GET", "/api/etat")["passages"])["passages"] and not p["attente"] and p["sens"])
+        page.get_by_label("Votre question").fill("Quand la rue sera-t-elle en chantier ?")
+        page.get_by_label("Votre question").press("Enter")
+        source = page.locator(".source:has(q)").first
+        source.locator("q", has_text="travaux").wait_for()
+        assert "Mairie" in source.inner_text() and "page 1" in source.inner_text() and "sous le nom courrier_mairie.pdf" in source.inner_text()
+        page.get_by_label("Votre question").fill("Quand ai-je reçu courrier_mairie.pdf ?")
+        page.get_by_label("Votre question").press("Enter")
+        page.locator(".message.assistant", has_text=re.compile(r"reçu le .+ à \d+ h \d\d")).wait_for()
+        source.click()
+        page.locator(".segment.passage").first.wait_for()
+        page.get_by_role("radio", name="Texte lu").click()
+        page.locator(".texte-lu", has_text="voirie").wait_for()
+
+        # consulter les documents classés
+        page.get_by_role("link", name="Documents").click()
+        page.get_by_label("Expéditeur").select_option("Camille Exemple")
+        page.get_by_text("1 document", exact=False).first.wait_for()
+        page.get_by_role("button", name="Tout afficher").click()
+        page.get_by_role("searchbox").fill("rue en chantier")
+        page.locator(".proches .source", has_text="Mairie").wait_for()
 
         assert page.erreurs == [] and page.exterieur == []

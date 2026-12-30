@@ -6,6 +6,7 @@ import email
 import email.policy
 import hashlib
 import json
+import os
 import shutil
 import threading
 import time
@@ -16,6 +17,7 @@ from pathlib import Path
 from . import facturx, ia as mod_ia, nommage, regles, systeme
 from .base import Base, maintenant
 from .lecture import Lecteur
+from .passages import Passages
 
 EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 COURRIEL = ".eml"
@@ -46,9 +48,13 @@ class Tiroir:
             dossier, lambda: self.base.reglages()["ia"], self.coeurs, self.prevenir,
             lambda **v: self.base.regler(ia={**self.base.reglages()["ia"], **v}),
         )
+        self.passages = Passages(
+            self.base, lambda d, delai: self.lecteur.demander(d, delai, patience=-1 if "vecteurs" in d else 8), self.coeurs, systeme.racine() / "vecteurs",
+        )
         self.passage_force = False
         self.prochain: datetime | None = None
         self.message_dossier = ""
+        self.apprentissage = False
 
     # ---- vie du service
 
@@ -71,16 +77,14 @@ class Tiroir:
         return self.base.reglages()["coeurs"] or systeme.coeurs_conseilles()
 
     def _boucle(self) -> None:
-        inactif_depuis = time.time()
         self.ia.adapter()
         while not self.fin.is_set():
             self.reveil.clear()
             if self._passage_du():
                 self.analyser_dossier()
             if self._un_document():
-                inactif_depuis = time.time()
                 continue
-            if self.lecteur.p and time.time() - inactif_depuis > REPOS_LECTEUR:
+            if self.lecteur.p and time.time() - self.lecteur.dernier > REPOS_LECTEUR:
                 self.lecteur.arreter()
                 self.prevenir()
             self.reveil.wait(5 if self.lecteur.p else 30)
@@ -168,6 +172,7 @@ class Tiroir:
         ident = self.base.ajouter(
             empreinte=e, origine=nom, chemin=str(chemin), source=source,
             statut="doublon" if jumeau else "attente", doublon_de=jumeau["id"] if jumeau else None,
+            date_fichier=datetime.fromtimestamp(chemin.stat().st_mtime).isoformat(timespec="seconds"),
         )
         if jumeau:
             self.base.noter(ident, "Fichier identique à un document déjà reçu : non copié")
@@ -178,20 +183,24 @@ class Tiroir:
     def _recevoir_courriel(self, chemin: Path, nom: str, source: str) -> list[int]:
         with open(chemin, "rb") as f:
             m = email.message_from_binary_file(f, policy=email.policy.default)
-        idents = []
+        idents, quand = [], m["date"].datetime.timestamp() if m["date"] and m["date"].datetime else None
         for piece in m.iter_attachments():
             titre = nommage.nettoyer(Path(piece.get_filename() or "").name, 120)
             donnees = piece.get_payload(decode=True)
             if Path(titre).suffix.lower() in EXTENSIONS and donnees and len(donnees) > 3000:  # ignore logos et icônes
-                idents += self.recevoir(self.deposer(titre, donnees), "e-mail", titre)
+                idents += self.recevoir(self.deposer(titre, donnees, quand), "e-mail", titre)
+        for i in idents:
+            self.base.noter(i, f"Pièce jointe de l'e-mail « {m['subject'] or nom} », envoyé par {m['from'] or 'un expéditeur inconnu'}"[:300])
         if not idents:
             self.base.noter(None, f"E-mail sans pièce jointe utilisable : {nom}")
         return idents
 
-    def deposer(self, nom: str, donnees: bytes) -> Path:
-        """Conserve un fichier importé à la main dans le dossier de l'application."""
+    def deposer(self, nom: str, donnees: bytes, modifie: float | None = None) -> Path:
+        """Conserve un fichier importé à la main dans le dossier de l'application, avec sa date et son heure d'origine."""
         cible = nommage.chemin_libre(self.dossier / "imports", nommage.nettoyer(nom, 120) or "document")
         cible.write_bytes(donnees)
+        if modifie and 0 < modifie <= time.time():
+            os.utime(cible, (modifie, modifie))
         return cible
 
     # ---- file d'attente
@@ -206,7 +215,17 @@ class Tiroir:
             self.lecteur.arreter()  # l'OCR et l'IA ne sont jamais en mémoire en même temps
             self._completer(d["id"])
             return True
-        return False
+        return self._un_lot_de_passages()
+
+    def _un_lot_de_passages(self) -> bool:
+        """Quand plus aucun document n'attend : l'assistant apprend les textes lus."""
+        self.lecteur.alleger()
+        suite = self.passages.avancer()
+        self.apprentissage = suite or self.apprentissage
+        if self.apprentissage and not suite:
+            self.apprentissage = False
+            self.prevenir()
+        return suite
 
     def _lire(self, ident: int) -> None:
         self.base.changer(ident, statut="lecture")
@@ -226,6 +245,7 @@ class Tiroir:
             ident, segments=json.dumps(segments, ensure_ascii=False), texte=regles.en_texte(segments), methode=methode,
             pages=rep["pages"], apercus=rep["apercus"], duree_ms=rep["ms"], avec_ia=0,
         )
+        self.passages.ranger(ident)
         self._conclure(ident, champs, ia_possible=methode != "facturx")
 
     def _completer(self, ident: int) -> None:

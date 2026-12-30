@@ -425,7 +425,7 @@ def trouver_emetteur(pg: Page, connus: dict[str, tuple[str, int]], mes_noms: lis
             continue
         if c in connus:
             return Champ(connus[c][0], 0.92, [i])
-        if re.search(RE_PAS_EMETTEUR, brut):
+        if re.search(RE_PAS_EMETTEUR, brut) or re.search(r"\ble (?:\d\d?|1er) [a-z]+\.? (?:19|20)\d\d\b", brut):  # « Paris, le 14 décembre 2026 »
             continue
         note = min(s["h"] / mediane, 2.2) + (1.2 if s["y"] < 0.12 else 0.4 if s["y"] < 0.2 else 0) + (0.5 if s["x"] < 0.5 else 0)
         if re.search(RE_SOCIETE, brut):

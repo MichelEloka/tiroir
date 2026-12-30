@@ -41,6 +41,12 @@ class LecteurFactice:
             return {"ok": False, "erreur": "essai"}
         return {"ok": True, "pages": 1, "apercus": 0, "segments": s, "methode": "ocr", "facturx": None, "ms": 5}
 
+    def demander(self, demande, delai, patience=-1):
+        return {"ok": False, "erreur": "essai"}  # sans vecteurs : la recherche par mots prend le relais
+
+    def alleger(self):
+        pass
+
     def arreter(self):
         pass
 

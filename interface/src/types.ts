@@ -31,7 +31,11 @@ export interface Doc extends Champs {
   avec_ia: number
   recu: string
   traite: string | null
+  date_fichier: string | null
 }
+
+/** Passage retrouvé dans un document, avec sa place exacte dans la page. */
+export interface Extrait { page: number; texte: string; segments: number[] }
 
 export interface Segment { p: number; x: number; y: number; w: number; h: number; t: string }
 
@@ -74,6 +78,7 @@ export interface Etat {
   en_cours: { id: number; origine: string; statut: Statut; source: string }[]
   ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
   modeles_dossier: string
+  passages: { passages: number; attente: number; sens: boolean }
   prochain: string | null
   message: string
   memoire: { totale: number; libre: number; service: number; lecture: number; ia: number }
@@ -103,10 +108,13 @@ export interface Tableau {
   devis: Doc[]
 }
 
+export interface Classement { types: Partial<Record<TypeDoc, number>>; annees: { annee: string; n: number }[]; emetteurs: { nom: string; n: number }[] }
+
 export interface Message {
   id: number
   role: 'user' | 'assistant'
   contenu: string
   documents: Doc[]
   methode?: 'calcul' | 'recherche' | 'ia'
+  extraits?: Record<number, Extrait>
 }

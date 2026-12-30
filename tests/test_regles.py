@@ -113,3 +113,9 @@ def test_facturx():
     assert regles.a_verifier(c) == []
     assert facturx.lire("<a") is None
     assert facturx.lire('<!DOCTYPE x [<!ENTITY a "b">]>' + xml) is None
+
+
+def test_le_lieu_et_la_date_ne_sont_jamais_l_expediteur():
+    for ligne in ("Exempleville, le 14 décembre 2026", "Fait à Exempleville le 1er mars 2026"):
+        c = regles.extraire(segs("Réseau Fantôme", ligne, "Société Modèle", "Objet : intervention sur votre ligne", "Votre accès sera interrompu."), {}, ["Société Modèle"])
+        assert c["emetteur"].valeur == "Réseau Fantôme"

@@ -12,6 +12,7 @@ function Test-Etape($nom) { if ($LASTEXITCODE) { throw "Échec : $nom" } }
 
 if (-not $Version) { $Version = [regex]::Match((Get-Content "$racine\tiroir\__init__.py" -Raw), '__version__ = "([\d.]+)"').Groups[1].Value }
 if (-not (Test-Path "$racine\moteur\llama-server.exe")) { & "$racine\scripts\installer-moteur.ps1" }
+if (-not (Test-Path "$racine\vecteurs\reseau.onnx")) { & $python "$racine\scripts\preparer_vecteurs.py"; Test-Etape 'modèle de recherche' }
 
 # NSIS (licence libre zlib), téléchargé une seule fois et vérifié
 $nsis = Join-Path $travail 'nsis\nsis-3.13\makensis.exe'
@@ -29,8 +30,9 @@ if (-not $SansInterface) {
 }
 '2/4 Programme'
 & $python -m PyInstaller --noconfirm --log-level ERROR --workpath "$travail\pyinstaller" --distpath $travail "$ici\tiroir.spec"; Test-Etape 'PyInstaller'
-'3/4 Moteur, licences et contrôle'
+'3/4 Moteur, recherche, licences et contrôle'
 Copy-Item "$racine\moteur" "$source\moteur" -Recurse
+Copy-Item "$racine\vecteurs" "$source\vecteurs" -Recurse
 # bibliothèques Visual C++ : le moteur en a besoin et elles manquent sur certains PC
 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll' | ForEach-Object { Copy-Item "$source\_internal\$_" "$source\moteur\$_" }
 & $python "$ici\licences.py" "$source\LICENCES.txt"; Test-Etape 'licences'

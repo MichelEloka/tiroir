@@ -53,6 +53,7 @@ def fenetre(infos, largeur=1280, hauteur=840, sombre=False):
         nav = pw.chromium.launch(channel="msedge", headless=True)
         ctx = nav.new_context(viewport={"width": largeur, "height": hauteur}, locale="fr-FR", color_scheme="dark" if sombre else "light")
         page = ctx.new_page()
+        page.set_default_timeout(20000)
         page.erreurs = []
         page.exterieur = []
         page.on("console", lambda m: page.erreurs.append(m.text) if m.type == "error" else None)

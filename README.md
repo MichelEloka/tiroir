@@ -25,6 +25,22 @@ Le moteur (llama.cpp) est livré. Le modèle vient de l'une de ces sources :
 - un fichier `.gguf` copié dans le dossier des modèles (Réglages > IA locale > Dossier des modèles) ;
 - Ollama, s'il est déjà installé.
 
+## Assistant
+
+Tout texte lu est découpé en passages, gardés dans la base de l'utilisateur avec leur page et leur place exacte. Une question est comparée aux passages par ses mots et par son sens. Sans modèle d'IA, l'assistant montre les passages trouvés ; avec, il rédige une réponse à partir de ces seuls passages.
+
+Les totaux, les dates de réception et les emplacements sont toujours calculés à partir de la base, jamais par l'IA. Chaque réponse indique le fichier, la page, le jour et l'heure de réception.
+
+La recherche par le sens utilise [bekko-embedding-v1-a8m](https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m) (licence MIT), réduit à l'alphabet latin par `scripts/preparer_vecteurs.py`. Mesure sur 43 documents fictifs, avec `scripts/evaluer_recherche.py` :
+
+| Questions | Bon document parmi les 5 premiers | Sans ce modèle, par mots seulement |
+|---|---|---|
+| Avec les mots du document (19) | 19 | 19 |
+| Avec d'autres mots, jeu de réglage (25) | 20 | 6 |
+| Avec d'autres mots, jeu de contrôle (17) | 16 | 10 |
+
+Pour 8 questions sans réponse dans les documents, il a répondu « rien trouvé » 3 fois, montré des passages avec réserve 3 fois et sans réserve 2 fois.
+
 ## Organisation du code
 
 | Dossier | Contenu |
@@ -33,13 +49,13 @@ Le moteur (llama.cpp) est livré. Le modèle vient de l'une de ces sources :
 | `tiroir/` | Service local en Python : lecture, règles, rangement, IA, serveur |
 | `tiroir/web/` | Interface compilée, servie par le service |
 | `installeur/` | Fabrication du fichier d'installation (PyInstaller et NSIS) |
-| `scripts/` | Exemples fictifs, mesure de qualité, installation du moteur |
+| `scripts/` | Exemples fictifs, mesures de qualité, préparation du moteur et du modèle de recherche |
 | `tests/` | Essais automatiques |
 
 Trois processus au plus, pour ne garder en mémoire que l'utile :
 
 - le **service**, toujours présent si une fréquence est choisie ;
-- la **lecture** (PDF et OCR), arrêtée après 20 s sans travail ;
+- la **lecture** (PDF, OCR et recherche par le sens), arrêtée après 20 s sans travail ;
 - le **moteur d'IA**, démarré à la demande et arrêté après 2 min sans question (réglable).
 
 Le service n'écoute que sur `127.0.0.1` et exige une clé renouvelée à chaque démarrage. Les données sont dans `%LOCALAPPDATA%\Tiroir`.
@@ -52,6 +68,7 @@ Avec Python 3.14 et Node.js : lancer `Installer-dev.cmd`, puis `Tiroir.cmd` pour
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest tests               # le parcours complet utilise Edge
 .venv\Scripts\python scripts\evaluer.py            # qualité de lecture
+.venv\Scripts\python scripts\evaluer_recherche.py  # qualité de l'assistant
 .venv\Scripts\python scripts\evaluer.py exemples\pieges --ia ollama:MODELE
 
 cd interface
@@ -76,5 +93,7 @@ npm run build                                      # compile vers tiroir\web
 
 - Pas de connexion à une boîte mail : on dépose les pièces jointes ou les e-mails enregistrés en `.eml`. Le format `.msg` d'Outlook n'est pas lu.
 - Un seul utilisateur par installation.
+- La recherche par le sens peut manquer un passage dont les mots sont très éloignés de la question, et montrer des passages sans rapport quand la réponse n'existe pas.
+- La date du fichier est celle que donne Windows : une copie ou un téléchargement peut l'avoir changée.
 - Essayé sur des documents fictifs uniquement, jamais sur de l'écriture manuscrite.
 - Essayé sous Windows 11 uniquement.

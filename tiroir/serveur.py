@@ -81,7 +81,7 @@ class Actions:
             "version": __version__, "pret": r["pret"], "reglages": r,
             "compte": {"verifier": n.get("verifier", 0) + n.get("erreur", 0), "classe": n.get("classe", 0), "doublon": n.get("doublon", 0),
                        "file": sum(n.get(s, 0) for s in ("attente", "lecture", "attente_ia", "ia"))},
-            "en_cours": en_cours, "ia": ia, "modeles_dossier": str(t.dossier / "modeles"),
+            "en_cours": en_cours, "passages": t.passages.etat(), "ia": ia, "modeles_dossier": str(t.dossier / "modeles"),
             "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
             "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
             "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
@@ -109,7 +109,20 @@ class Actions:
         return {c: q[c] for c in ("q", "type", "statut", "suivi", "emetteur", "du", "au", "tri", "retard") if q.get(c)}
 
     def documents(self, req) -> dict:
-        return tableau.lister(self.t.base, self._filtres(req.q), min(int(req.q.get("limite", 50)), 200), int(req.q.get("debut", 0)))
+        f = self._filtres(req.q)
+        res = tableau.lister(self.t.base, f, min(int(req.q.get("limite", 50)), 200), int(req.q.get("debut", 0)))
+        if f.get("q"):
+            res["extraits"] = tableau.extraits(self.t.base, f["q"], [d["id"] for d in res["documents"]])
+        return res
+
+    def proches(self, req) -> dict:
+        """Recherche par le sens, quand aucun document ne contient les mots tapés."""
+        q = req.q.get("q", "")[:300]
+        sources, passages, _ = assistant.par_le_sens(self.t.base, self.t.passages.chercher(q))
+        return {"documents": sources, "extraits": self.t.passages.extraits(q, passages)}
+
+    def classement(self, req) -> dict:
+        return tableau.classement(self.t.base, self._filtres(req.q))
 
     def _doc(self, ident: str) -> dict:
         d = self.t.base.document(int(ident))
@@ -228,7 +241,8 @@ class Actions:
         if not donnees:
             raise Refus(400, f"« {nom} » est vide.")
         source = "assistant" if req.q.get("source") == "assistant" else "depot"
-        chemin = self.t.deposer(nom, donnees)
+        modifie = req.q.get("modifie", "")
+        chemin = self.t.deposer(nom, donnees, int(modifie) / 1000 if modifie.isdecimal() else None)
         idents = self.t.recevoir(chemin, source, nom)
         if not idents:
             raise Refus(415, f"« {nom} » ne contient aucune pièce jointe utilisable.")
@@ -361,6 +375,7 @@ class Actions:
             idents = extra.get("sources") or extra.get("joints") or []
             docs = self.t.base.lire(f"SELECT {tableau.LEGERES} FROM documents WHERE id IN ({','.join('?' * len(idents))})", *idents)
             m["documents"], m["methode"] = sorted(docs, key=lambda d: idents.index(d["id"])), extra.get("methode")
+            m["extraits"] = extra.get("extraits", {})
         return res
 
     def effacer_messages(self, req) -> dict:
@@ -383,7 +398,7 @@ class Actions:
                     yield json.dumps({"attente": True}) + "\n"
                     with self.t.signal:
                         self.t.signal.wait(1)
-            for e in assistant.repondre(self.t.base, self.t.ia, question, joints):
+            for e in assistant.repondre(self.t.base, self.t.ia, self.t.passages, question, joints):
                 yield json.dumps(e, ensure_ascii=False) + "\n"
 
         return Flux(suite())
@@ -405,6 +420,7 @@ class Actions:
 ROUTES = [
     ("GET", r"/api/etat", "etat"), ("GET", r"/api/evenements", "evenements"),
     ("GET", r"/api/documents", "documents"), ("GET", r"/api/documents/(\d+)", "document"),
+    ("GET", r"/api/classement", "classement"), ("GET", r"/api/proches", "proches"),
     ("POST", r"/api/documents/(\d+)/valider", "valider"), ("POST", r"/api/documents/(\d+)/suivi", "suivi"),
     ("POST", r"/api/documents/(\d+)/annuler", "annuler"), ("POST", r"/api/documents/(\d+)/ignorer", "ignorer"),
     ("POST", r"/api/documents/(\d+)/relancer", "relancer"), ("POST", r"/api/documents/(\d+)/ouvrir", "ouvrir"),

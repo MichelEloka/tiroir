@@ -2,11 +2,12 @@ import { ArrowUp, Calculator, Paperclip, Search, Sparkles, Square, Trash2, X } f
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, converser, lire, useLecture } from '../api'
 import { useDepot } from '../App'
-import { Bouton, DessinTiroir, LigneDoc, Page, Pastille } from '../composants'
+import { Bouton, DessinTiroir, Page, Pastille, Source } from '../composants'
 import { useTiroir } from '../contexte'
+import { pluriel } from '../format'
 import type { Doc, Message } from '../types'
 
-const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quels devis sont en attente ?']
+const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quand ai-je reçu le dernier courrier ?']
 const METHODES = {
   calcul: [Calculator, 'Calculé par Tiroir, sans IA'],
   recherche: [Search, 'Trouvé par Tiroir, sans IA'],
@@ -53,7 +54,7 @@ export function Assistant() {
       await converser(question, joints, (e) => {
         if (e.attente) setEtape('Je lis le document…')
         if (e.sources) {
-          suite((m) => ({ ...m, documents: e.sources!, methode: e.methode }))
+          suite((m) => ({ ...m, documents: e.sources!, extraits: e.extraits, methode: e.methode }))
           setEtape(e.methode === 'ia' ? 'L’IA locale se réveille…' : 'Je réponds…')
         }
         if (e.texte) {
@@ -85,6 +86,7 @@ export function Assistant() {
               <div className="idees">{IDEES.map((i) => <button key={i} type="button" onClick={() => void poser(i)}>{i}</button>)}</div>
             </div>
           )}
+          {etat.passages.attente > 0 && etat.passages.sens && <p className="discret apprend">Tiroir apprend encore {pluriel(etat.passages.attente, 'passage')} de vos documents. Vous pouvez déjà poser vos questions.</p>}
           {messages?.map((m, i) => <Bulle key={m.id} m={m} etape={i === messages.length - 1 ? etape : ''} />)}
           <div ref={fin} />
         </div>
@@ -115,7 +117,8 @@ function Bulle({ m, etape }: { m: Message; etape: string }) {
       {m.role === 'user' && m.documents.map((d) => <span key={d.id} className="jeton"><Paperclip size={14} aria-hidden />{d.origine}</span>)}
       {m.contenu && <div className="message-texte"><Texte t={m.contenu} /></div>}
       {etape && <p className="etape-reponse"><i /><i /><i />{etape}</p>}
-      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <LigneDoc key={d.id} doc={d} />)}</div>}
+      {m.role === 'assistant' && m.documents.length > 0 && m.methode === 'ia' && <small className="consultes">Documents consultés</small>}
+      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <Source key={d.id} doc={d} extrait={m.extraits?.[d.id]} />)}</div>}
       {m.role === 'assistant' && !etape && Icone && m.contenu && <small className="note-methode"><Icone size={13} aria-hidden />{note}</small>}
     </article>
   )

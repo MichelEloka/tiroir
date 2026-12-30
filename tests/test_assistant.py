@@ -53,12 +53,14 @@ def rempli(t):
     doc(numero="3", total_ttc=1000.0, net_a_payer=700.0, emetteur="Plomberie Imaginaire SARL", date_document="2026-11-03", texte="remplacement de la chaudière")
     doc(numero="4", type="avoir", total_ttc=20.0, suivi=None)
     doc(numero="5", type="courrier", total_ttc=None, suivi=None, emetteur="Mairie d'Exempleville", texte="travaux de voirie du 11 au 15 janvier")
-    doc(numero="6", statut="ignore", total_ttc=9999.0)
+    doc(numero="6", statut="ignore", total_ttc=9999.0, texte="parapluie oublié")
+    while t.passages.avancer():
+        pass
     return t
 
 
-def reponse(t, question):
-    ev = list(assistant.repondre(t.base, t.ia, question, []))
+def reponse(t, question, joints=None):
+    ev = list(assistant.repondre(t.base, t.ia, t.passages, question, joints or []))
     return "".join(e.get("texte", "") for e in ev), next(e for e in ev if "sources" in e)
 
 
@@ -74,6 +76,12 @@ def test_sans_ia_la_recherche_repond_quand_meme(rempli):
     texte, ev = reponse(rempli, "Quand auront lieu les travaux de voirie ?")
     assert ev["methode"] == "recherche" and [d["numero"] for d in ev["sources"]] == ["5"]
     assert "rien trouvé" in reponse(rempli, "Où est mon parapluie ?")[0]
+
+
+def test_un_filtre_seul_n_est_pas_une_trouvaille(rempli):
+    """Aucune facture ne parle de piscine : montrer des factures, oui, mais sans dire que c'est la réponse."""
+    texte, ev = reponse(rempli, "Quelle facture parle de piscine ?")
+    assert "rien trouvé de sûr" in texte and ev["sources"]
 
 
 def test_ia_recoit_les_extraits_et_la_consigne_de_mefiance(rempli, monkeypatch):

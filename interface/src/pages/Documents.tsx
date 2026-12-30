@@ -1,10 +1,10 @@
 import { Download, Search, X } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { envoyer, parametres, useLecture } from '../api'
-import { Bouton, detailDoc, IconeType, Page, Pastille, titreDoc, Vide } from '../composants'
+import { Bouton, detailDoc, IconeType, Page, Pastille, Source, titreDoc, Vide } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { dateCourte, euros, pluriel, SUIVIS, TYPES_PLURIEL } from '../format'
-import type { Doc, Suivi, TypeDoc } from '../types'
+import { dateCourte, euros, moment, pluriel, SUIVIS, TYPES_PLURIEL } from '../format'
+import type { Classement, Doc, Extrait, Suivi, TypeDoc } from '../types'
 
 const PAR_PAGE = 50
 const VUES: [string, string, Record<string, string>][] = [
@@ -22,9 +22,16 @@ export function Documents({ depart }: { depart?: string }) {
   const [vue, setVue] = useState(VUES.some((v) => v[0] === depart) ? depart! : 'tout')
   const [tri, setTri] = useState('recent')
   const [n, setN] = useState(PAR_PAGE)
-  const filtres = { q: useDeferredValue(q), tri, ...VUES.find((v) => v[0] === vue)![2] }
-  const { valeur } = useLecture<{ total: number; somme: number; documents: Doc[] }>(`/api/documents${parametres({ ...filtres, limite: n })}`, version)
+  const [annee, setAnnee] = useState('')
+  const [emetteur, setEmetteur] = useState('')
+  const cherche = useDeferredValue(q)
+  const communs = { q: cherche, emetteur, du: annee && `${annee}-01-01`, au: annee && `${annee}-12-31` }
+  const filtres = { ...communs, tri, ...VUES.find((v) => v[0] === vue)![2] }
+  const { valeur: classes } = useLecture<Classement>(`/api/classement${parametres(filtres)}`, version)
+  const { valeur } = useLecture<{ total: number; somme: number; documents: Doc[]; extraits?: Record<number, string> }>(`/api/documents${parametres({ ...filtres, limite: n })}`, version)
   const docs = valeur?.documents ?? []
+  const vide = !!valeur && !docs.length
+  const { valeur: proches } = useLecture<{ documents: Doc[]; extraits: Record<number, Extrait> }>(vide && cherche.trim().length > 3 ? `/api/proches${parametres({ q: cherche })}` : null, version)
 
   return (
     <Page
@@ -45,20 +52,40 @@ export function Documents({ depart }: { depart?: string }) {
       </div>
       <div className="onglets-papier" role="tablist" aria-label="Filtrer">
         {VUES.map(([c, nom]) => (
-          <button key={c} type="button" role="tab" aria-selected={vue === c} onClick={() => { setVue(c); setN(PAR_PAGE) }}>{nom}</button>
+          <button key={c} type="button" role="tab" aria-selected={vue === c} onClick={() => { setVue(c); setN(PAR_PAGE) }}>{nom}{classes?.types[c as TypeDoc] ? <small>{classes.types[c as TypeDoc]}</small> : null}</button>
         ))}
       </div>
-      {valeur && !docs.length ? (
+      {classes && (classes.annees.length > 0 || classes.emetteurs.length > 0 || annee || emetteur) && (
+        <div className="tiroirs">
+          <select aria-label="Année" value={annee} onChange={(e) => { setAnnee(e.target.value); setN(PAR_PAGE) }}>
+            <option value="">Toutes les années</option>
+            {annee && !classes.annees.some((a) => a.annee === annee) && <option value={annee}>{annee} (0)</option>}
+            {classes.annees.map((a) => <option key={a.annee} value={a.annee}>{a.annee} ({a.n})</option>)}
+          </select>
+          <select aria-label="Expéditeur" value={emetteur} onChange={(e) => { setEmetteur(e.target.value); setN(PAR_PAGE) }}>
+            <option value="">Tous les expéditeurs</option>
+            {emetteur && !classes.emetteurs.some((x) => x.nom === emetteur) && <option value={emetteur}>{emetteur} (0)</option>}
+            {classes.emetteurs.map((x) => <option key={x.nom} value={x.nom}>{x.nom} ({x.n})</option>)}
+          </select>
+          {(annee || emetteur) && <Bouton genre="discret" icone={X} onClick={() => { setAnnee(''); setEmetteur('') }}>Tout afficher</Bouton>}
+        </div>
+      )}
+      {vide && cherche && proches && proches.documents.length > 0 ? (
+        <section className="proches">
+          <p>Aucun document ne contient exactement « {cherche} » ici. Ces passages s’en rapprochent, parmi tous vos documents :</p>
+          <div className="liste">{proches.documents.map((d) => <Source key={d.id} doc={d} extrait={proches.extraits[d.id]} />)}</div>
+        </section>
+      ) : vide ? (
         <Vide titre={q ? `Rien pour « ${q} »` : 'Aucun document ici'}>
           <p>{q ? 'Essayez un autre mot, ou seulement le début du nom.' : 'Déposez des fichiers dans cette fenêtre pour commencer.'}</p>
         </Vide>
       ) : (
         <div className="table">
           {docs.map((d) => (
-            <div key={d.id} className="table-ligne">
+            <div key={d.id} className="table-ligne" title={`${d.origine}, reçu le ${moment(d.recu)}`}>
               <button type="button" className="table-lien" onClick={() => aller(`/document/${d.id}`)} aria-label={`Ouvrir ${titreDoc(d)}`} />
               <IconeType type={d.type} />
-              <span className="ligne-doc-texte"><strong>{titreDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? detailDoc(d) : d.origine}</small></span>
+              <span className="ligne-doc-texte"><strong>{titreDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? detailDoc(d) : d.origine}</small>{valeur?.extraits?.[d.id] && <Trouve t={valeur.extraits[d.id]!} />}</span>
               <span className="table-date">{dateCourte(d.date_document)}</span>
               <span className="table-suivi">
                 {d.statut === 'classe' && d.suivi ? (
@@ -77,4 +104,9 @@ export function Documents({ depart }: { depart?: string }) {
       {valeur && valeur.total > docs.length && <div className="rangee centre"><Bouton onClick={() => setN(Math.min(n + PAR_PAGE, 200))}>Afficher la suite</Bouton></div>}
     </Page>
   )
+}
+
+/** Bout de texte où se trouve le mot cherché. */
+function Trouve({ t }: { t: string }) {
+  return <small className="trouve">{t.replaceAll('  |  ', ' · ').replaceAll('\n', ' ').split(/[\u0002\u0003]/).map((x, i) => (i % 2 ? <mark key={i}>{x}</mark> : x))}</small>
 }

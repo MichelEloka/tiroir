@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import zipfile
-from datetime import date
+from datetime import date, datetime
 from xml.sax.saxutils import escape
 
 COLONNES = [
     ("Date", "date_document", 12), ("Type", "type", 11), ("Expéditeur", "emetteur", 30), ("Numéro", "numero", 18),
     ("Objet", "objet", 34), ("Total HT", "total_ht", 13), ("TVA", "tva", 12), ("Total TTC", "total_ttc", 13),
     ("Net à payer", "net_a_payer", 13), ("Échéance", "date_echeance", 12), ("Suivi", "suivi", 13), ("Fichier", "sortie", 60),
+    ("Nom d'origine", "origine", 30), ("Reçu le", "recu", 17), ("Fichier créé le", "date_fichier", 17),
 ]
 SUIVIS = {"a_payer": "À payer", "payee": "Payée", "en_attente": "En attente", "accepte": "Accepté", "refuse": "Refusé"}
 P = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -22,6 +23,8 @@ def _cellule(ref: str, v: object, cle: str) -> str:
         return ""
     if cle in ("date_document", "date_echeance"):
         return f'<c r="{ref}" s="2"><v>{(date.fromisoformat(v) - date(1899, 12, 30)).days}</v></c>'
+    if cle in ("recu", "date_fichier"):
+        return f'<c r="{ref}" s="4"><v>{(datetime.fromisoformat(v) - datetime(1899, 12, 30)).total_seconds() / 86400:.6f}</v></c>'
     if isinstance(v, (int, float)):
         return f'<c r="{ref}" s="3"><v>{v}</v></c>'
     # texte « en ligne » : jamais interprété comme une formule
@@ -41,11 +44,11 @@ def exporter(documents: list[dict]) -> bytes:
         f'<autoFilter ref="A1:{lettres[-1]}{len(documents) + 1}"/></worksheet>'
     )
     styles = (
-        f'{P}<styleSheet xmlns="{NS}spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/>'
+        f'{P}<styleSheet xmlns="{NS}spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy\\ hh:mm"/>'
         '<numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;€&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
         '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill>'
         '<fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>'
-        '<cellXfs count="4"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/>'
+        '<cellXfs count="5"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="166" applyNumberFormat="1"/>'
         "</cellXfs></styleSheet>"
     )
     t = "application/vnd.openxmlformats-officedocument.spreadsheetml."

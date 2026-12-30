@@ -33,7 +33,7 @@ def requete_fts(q: str) -> str:
 
 def conditions(f: dict) -> tuple[str, list]:
     ou, args = [VISIBLES], []
-    for c in ("type", "statut", "suivi", "emetteur"):
+    for c in ("type", "statut", "suivi", "emetteur", "source"):
         if f.get(c):
             ou.append(f"{c}=?")
             args.append(f[c])
@@ -46,6 +46,10 @@ def conditions(f: dict) -> tuple[str, list]:
     if f.get("au"):
         ou.append("date_document<=?")
         args.append(f["au"])
+    for c, colonne in (("recu", "recu"), ("fichier", "date_fichier")):  # jour, ou jour et heure
+        if f.get(f"{c}_du"):
+            ou.append(f"{colonne} BETWEEN ? AND ?")
+            args += [f[f"{c}_du"], f[f"{c}_au"]]
     if f.get("q") and requete_fts(f["q"]):
         ou.append("id IN (SELECT rowid FROM recherche WHERE recherche MATCH ?)")
         args.append(requete_fts(f["q"]))
@@ -65,6 +69,28 @@ def lister(base: Base, f: dict, limite: int = 50, debut: int = 0) -> dict:
         f"SELECT {LEGERES} FROM documents WHERE {ou} ORDER BY {TRIS.get(f.get('tri'), TRIS['recent'])} LIMIT ? OFFSET ?", *args, limite, debut
     )
     return {"total": total["n"], "somme": round(total["ttc"] or 0, 2), "documents": docs}
+
+
+def extraits(base: Base, q: str, idents: list[int]) -> dict[int, str]:
+    """Le bout de texte où se trouve le mot cherché, entre \x02 et \x03."""
+    if not requete_fts(q) or not idents:
+        return {}
+    return {r["i"]: r["s"] for r in base.lire(
+        f"SELECT rowid i, snippet(recherche, 4, char(2), char(3), '…', 18) s FROM recherche WHERE recherche MATCH ? AND rowid IN ({','.join('?' * len(idents))})",
+        requete_fts(q), *idents) if "\x02" in r["s"]}
+
+
+def classement(base: Base, f: dict) -> dict:
+    """Combien de documents par type, par année et par expéditeur. Chaque compte tient compte des autres filtres."""
+    def compter(expression: str, *sauf: str) -> list[dict]:
+        ou, args = conditions({c: v for c, v in f.items() if c not in sauf})
+        return base.lire(f"SELECT {expression} v, COUNT(*) n FROM documents WHERE {ou} AND {expression} IS NOT NULL GROUP BY 1", *args)
+
+    return {
+        "types": {r["v"]: r["n"] for r in compter("type", "type", "suivi", "statut")},
+        "annees": sorted(({"annee": r["v"], "n": r["n"]} for r in compter("substr(date_document,1,4)", "du", "au")), key=lambda r: r["annee"], reverse=True),
+        "emetteurs": sorted(({"nom": r["v"], "n": r["n"]} for r in compter("emetteur", "emetteur")), key=lambda r: r["nom"].casefold()),
+    }
 
 
 def tableau(base: Base, nom: str, alerte: int, jour: date | None = None) -> dict:

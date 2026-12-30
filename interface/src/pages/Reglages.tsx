@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, envoyer, lire, useLecture } from '../api'
 import { Bouton, Choix, Interrupteur, Page } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { taille } from '../format'
+import { taille, pluriel } from '../format'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
 import type { ModeleIa, Reglages as R } from '../types'
@@ -121,6 +121,13 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
           <Bouton icone={FolderOpen} onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'modeles' }))}>Dossier des modèles</Bouton>
           <Bouton genre="discret" onClick={() => void chercherModeles()}>Chercher à nouveau</Bouton>
         </div>
+      </section>
+      <section>
+        <h2>Mémoire de l’assistant</h2>
+        <p>{etat.passages.passages === 0 ? 'Vide pour l’instant : elle se remplit à chaque document lu.'
+          : etat.passages.attente > 0 && etat.passages.sens ? `${pluriel(etat.passages.passages, 'passage')} de vos documents, dont ${etat.passages.attente.toLocaleString('fr-FR')} en cours d’apprentissage.`
+            : `${pluriel(etat.passages.passages, 'passage appris', 'passages appris')} dans vos documents.`}</p>
+        <p className="discret">{etat.passages.sens ? 'Tout le texte lu est gardé sur cet ordinateur et se retrouve par ses mots ou par son sens, même sans modèle d’IA.' : 'La recherche se fait seulement par mots : les fichiers de la recherche par le sens sont absents. Réinstallez Tiroir pour les retrouver.'}</p>
       </section>
       <section>
         <h2>Quand l’utiliser ?</h2>

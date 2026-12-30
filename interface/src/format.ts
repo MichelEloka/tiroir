@@ -13,6 +13,12 @@ export function dateCourte(iso: string | null | undefined): string {
   return iso ? enDate(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Sans date'
 }
 
+/** « 2026-12-30T14:05:12 » → « 30 déc. 2026 à 14:05 ». */
+export function moment(iso: string | null | undefined): string {
+  if (!iso) return ''
+  return iso.length > 10 ? `${dateCourte(iso)} à ${enDate(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : dateCourte(iso)
+}
+
 export function mois(iso: string, long = false): string {
   return enDate(`${iso.slice(0, 7)}-01`).toLocaleDateString('fr-FR', long ? { month: 'long', year: 'numeric' } : { month: 'short' }).replace('.', '')
 }

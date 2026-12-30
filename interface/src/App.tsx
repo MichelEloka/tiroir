@@ -49,7 +49,7 @@ function Cadre() {
       {page === '' && <Accueil />}
       {page === 'verifier' && <Verifier />}
       {page === 'documents' && <Documents key={route[1]} depart={route[1]} />}
-      {page === 'document' && <PageDocument key={route[1]} id={Number(route[1])} />}
+      {page === 'document' && <PageDocument key={route[1]} id={Number(route[1])} passage={route[2]?.split('-').map(Number)} />}
       {page === 'tableau' && <TableauDeBord />}
       {page === 'assistant' && <Assistant />}
       {page === 'reglages' && <Reglages onglet={route[1] ?? 'dossiers'} />}

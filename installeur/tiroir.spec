@@ -29,7 +29,7 @@ a = Analysis(
     datas=[(str(RACINE / "tiroir/web"), "tiroir/web"), (str(RACINE / "tiroir/icone.ico"), "tiroir"), *collect_data_files("rapidocr")],
     hiddenimports=collect_submodules("rapidocr", filter=lambda n: not any(m in n for m in AUTRES_MOTEURS)),
     excludes=["pytest", "playwright", "fpdf", "fontTools", "setuptools", "pip", "matplotlib", "IPython", "PyInstaller", "onnxruntime.quantization",
-              "onnxruntime.transformers", "onnxruntime.tools"],
+              "onnxruntime.transformers", "onnxruntime.tools", "onnx", "tokenizers", "huggingface_hub", "hf_xet"],
 )
 # la lecture vidéo d'OpenCV (30 Mo) et les langues de la boîte de dialogue ne servent pas
 a.binaries = [b for b in a.binaries if "opencv_videoio_ffmpeg" not in b[0]]

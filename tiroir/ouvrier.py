@@ -1,4 +1,4 @@
-"""Processus de lecture des documents (PDF, images, OCR).
+"""Processus de lecture des documents (PDF, images, OCR) et de recherche par le sens.
 
 Il est séparé du service pour deux raisons : la mémoire de l'OCR est rendue à
 Windows dès que le lot est fini, et un fichier abîmé ne peut pas arrêter l'application.
@@ -7,9 +7,11 @@ Protocole : une ligne JSON par demande sur l'entrée, une ligne JSON par répons
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -19,6 +21,7 @@ LARGEUR_APERCU = 1100
 ECHELLE_OCR = 200 / 72
 
 _ocr = None
+_vecteurs = None
 
 
 def moteur_ocr(coeurs: int):
@@ -183,6 +186,48 @@ def traiter(demande: dict) -> dict:
     return dict(pages=pages, apercus=apercus, segments=segments, methode=methode, facturx=facturx)
 
 
+def vecteurs(demande: dict):
+    global _vecteurs
+    if _vecteurs is None:
+        from .vecteurs import Vecteurs
+
+        _vecteurs = Vecteurs(Path(demande["modele"]), demande.get("coeurs", 2))
+    return _vecteurs
+
+
+def vectoriser(demande: dict) -> dict:
+    v = vecteurs(demande).calculer(demande["vecteurs"]).astype("float16")  # deux fois moins de place, même classement
+    return {"vecteurs": [base64.b64encode(x.tobytes()).decode() for x in v]}
+
+
+def comparer(demande: dict) -> dict:
+    v = vecteurs(demande).calculer([demande["comparer"], *demande["textes"]])
+    return {"notes": [round(float(x), 4) for x in v[1:] @ v[0]]}
+
+
+def chercher(demande: dict) -> dict:
+    """Compare la question à tous les passages. La base est ouverte en lecture seule."""
+    import numpy as np
+
+    from .vecteurs import DIMENSION
+
+    q = vecteurs(demande).calculer([demande["chercher"]])[0]
+    c = sqlite3.connect(f"{Path(demande['base']).resolve().as_uri()}?mode=ro", uri=True)
+    lignes = c.execute(
+        f"SELECT p.id, p.document, COALESCE(p.vecteur, zeroblob({DIMENSION * 2})) FROM passages p JOIN documents d ON d.id=p.document WHERE d.statut NOT IN ('ignore','doublon')"
+    ).fetchall()
+    c.close()
+    if demande["documents"] is not None:
+        permis = set(demande["documents"])
+        lignes = [x for x in lignes if x[1] in permis]
+    if not lignes:
+        return {"passages": []}
+    notes = np.frombuffer(b"".join(x[2] for x in lignes), np.float16).reshape(-1, DIMENSION).astype(np.float32) @ q
+    bonus = dict(demande["bonus"])
+    notes += np.array([bonus.get(x[0], 0) for x in lignes], np.float32)
+    return {"passages": [[lignes[i][0], round(float(notes[i]), 4)] for i in np.argsort(-notes)[: demande["limite"]]]}
+
+
 def main() -> None:
     sortie = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)  # aucun message de bibliothèque ne doit se mêler au protocole
@@ -190,7 +235,8 @@ def main() -> None:
         demande = json.loads(ligne)
         debut = time.perf_counter()
         try:
-            reponse = {"ok": True, **traiter(demande)}
+            action = next((f for c, f in (("vecteurs", vectoriser), ("chercher", chercher), ("comparer", comparer)) if c in demande), traiter)
+            reponse = {"ok": True, **action(demande)}
         except Exception as e:  # le service affiche l'erreur sur le document concerné
             reponse = {"ok": False, "erreur": f"{type(e).__name__}: {e}"[:300]}
         reponse["ms"] = round((time.perf_counter() - debut) * 1000)

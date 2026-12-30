@@ -71,7 +71,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
     try:
         # première installation
         assert installer(premiere, dossier) == 0
-        assert exe.exists() and (dossier / "LICENCES.txt").exists() and MENU.exists() and registre(FICHE, "DisplayVersion") == actuelle
+        assert exe.exists() and (dossier / "LICENCES.txt").exists() and (dossier / "vecteurs/reseau.onnx").exists() and MENU.exists() and registre(FICHE, "DisplayVersion") == actuelle
         (dossier / "notes personnelles.txt").write_text("à garder")
 
         # utilisation

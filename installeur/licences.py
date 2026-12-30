@@ -35,6 +35,7 @@ for d in livrees():
     blocs.append((f"{m['Name']} {d.version}", "\n\n".join(textes) or f"Licence : {m.get('License-Expression') or m.get('License') or ', '.join(m.get_all('Classifier', []))}"))
 blocs.append((f"Python {sys.version.split()[0]}", (Path(sys.base_prefix) / "LICENSE.txt").read_text("utf-8")))
 blocs += [(f"Moteur d'IA : {f.stem}", f.read_text("utf-8", "replace")) for f in [*sorted((RACINE / "installeur/licences").glob("*.txt")), RACINE / "moteur/LICENSE-LLVM-OpenMP"]]
+blocs.append(("Recherche par le sens : bekko-embedding-v1-a8m", (RACINE / "vecteurs/LICENCE.txt").read_text("utf-8")))
 modules = RACINE / "interface/node_modules"
 for p in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/figtree", "@fontsource-variable/bricolage-grotesque"):
     blocs.append((f"Interface : {p}", (modules / p / "LICENSE").read_text("utf-8")))

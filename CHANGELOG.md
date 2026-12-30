@@ -2,6 +2,19 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## 0.3.0 — 30 décembre 2026
+
+- L'assistant garde en mémoire tous les textes lus, découpés en passages. Il les retrouve par leurs mots et par leur sens, même sans modèle d'IA, et l'IA ne lit plus que les passages utiles.
+- Chaque réponse montre sa source : le passage, le fichier, la page, le jour et l'heure de réception. Un clic ouvre le document à cet endroit.
+- L'assistant comprend les noms de fichier (« Que dit scan_0042.pdf ? »), les jours, les heures et la provenance (« documents reçus hier à 14 h », « scannés le 3 décembre », « reçus par e-mail »).
+- « Quand ai-je reçu… ? » et « Où est rangé… ? » reçoivent une réponse exacte, tirée de la base et non de l'IA.
+- La date et l'heure du fichier d'origine sont conservées, y compris pour les fichiers déposés dans la fenêtre et les pièces jointes.
+- Page Documents : tri par année et par expéditeur, nombre de documents par type, mot trouvé surligné, et passages proches quand aucun document ne contient les mots tapés.
+- Fiche d'un document : texte lu, à relire ou à copier, et provenance complète.
+- Export Excel : nom d'origine, date de réception et date du fichier.
+- Correction : « Ville, le 14 décembre 2026 » n'est plus pris pour un expéditeur.
+- Les documents déjà lus par une version précédente sont appris en arrière-plan, sans nouvelle lecture.
+
 ## 0.2.0 — 30 décembre 2026
 
 - L'IA locale se connecte seule : Tiroir retient le modèle le plus capable que l'ordinateur fait tourner sans peine, et en prend un plus petit si la mémoire manque.

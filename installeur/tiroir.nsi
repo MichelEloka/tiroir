@@ -169,6 +169,7 @@ FunctionEnd
 Function Restaurer
   !insertmacro Remettre "_internal"
   !insertmacro Remettre "moteur"
+  !insertmacro Remettre "vecteurs"
   !insertmacro Remettre "Tiroir.exe"
   RMDir "$INSTDIR\ancienne-version"
 FunctionEnd
@@ -188,6 +189,7 @@ Section "Tiroir"
   !insertmacro MettreDeCote "Tiroir.exe"
   !insertmacro MettreDeCote "_internal"
   !insertmacro MettreDeCote "moteur"
+  !insertmacro MettreDeCote "vecteurs"
   ${If} $1 != ""
     Call Restaurer
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Tiroir est encore utilisé. Fermez-le, puis réessayez." /SD IDCANCEL IDRETRY deCote
@@ -279,6 +281,7 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENCES.txt"
   RMDir /r "$INSTDIR\_internal"
   RMDir /r "$INSTDIR\moteur"
+  RMDir /r "$INSTDIR\vecteurs"
   Delete "$INSTDIR\modeles\*.gguf"
   RMDir "$INSTDIR\modeles"
   RMDir /r "$INSTDIR\ancienne-version"

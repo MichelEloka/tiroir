@@ -1,9 +1,9 @@
-import { ArrowLeft, ArrowRight, Check, Download, ExternalLink, FolderOpen, Layers, RotateCcw, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, RotateCcw, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, envoyer, useLecture } from '../api'
 import { Bouton, Choix, Page, Pastille, Vide } from '../composants'
 import { aller, ouvrirFichier, useTiroir } from '../contexte'
-import { dateCourte, lireMontant, nomFichier, pluriel, SUIVIS, TYPES } from '../format'
+import { dateCourte, lireMontant, moment, nomFichier, pluriel, SUIVIS, TYPES } from '../format'
 import type { Doc, DocComplet, NomChamp, Suivi, TypeDoc } from '../types'
 
 const ARGENT: NomChamp[] = ['total_ht', 'tva', 'total_ttc', 'net_a_payer']
@@ -13,6 +13,7 @@ const NOMS: Record<NomChamp, string> = {
 }
 const SUIVIS_DE: Partial<Record<TypeDoc, Suivi[]>> = { facture: ['a_payer', 'payee'], devis: ['en_attente', 'accepte', 'refuse'] }
 type Saisie = Record<NomChamp, string>
+const PROVENANCES: Record<Doc['source'], string> = { dossier: ', dans le dossier d’entrée', depot: ', déposé dans Tiroir', assistant: ', joint à une question', 'e-mail': ', par e-mail' }
 
 const enSaisie = (d: DocComplet): Saisie =>
   Object.fromEntries((Object.keys(NOMS) as NomChamp[]).map((c) => {
@@ -64,7 +65,7 @@ export function Verifier() {
   )
 }
 
-export function PageDocument({ id }: { id: number }) {
+export function PageDocument({ id, passage }: { id: number; passage?: number[] }) {
   const { version } = useTiroir()
   const { valeur: d, erreur } = useLecture<DocComplet>(`/api/documents/${id}`, version)
   return (
@@ -74,14 +75,14 @@ export function PageDocument({ id }: { id: number }) {
       sous={d && [d.type && TYPES[d.type], d.numero, d.date_document && dateCourte(d.date_document)].filter(Boolean).join(' · ')}
       actions={<Bouton icone={ArrowLeft} onClick={() => (history.length > 1 ? history.back() : aller('/documents'))}>Retour</Bouton>}
     >
-      {erreur ? <Vide titre={erreur.message} /> : <Fiche id={id} />}
+      {erreur ? <Vide titre={erreur.message} /> : <Fiche id={id} passage={passage} />}
     </Page>
   )
 }
 
 // ------------------------------------------------------------------ fiche : aperçu à gauche, informations à droite
 
-function Fiche({ id, apres }: { id: number; apres?: () => void }) {
+function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage?: number[] }) {
   const { version, tenter } = useTiroir()
   const { valeur: d, relire } = useLecture<DocComplet>(`/api/documents/${id}`, version)
   const [saisie, setSaisie] = useState<Saisie | null>(null)
@@ -131,7 +132,7 @@ function Fiche({ id, apres }: { id: number; apres?: () => void }) {
 
   return (
     <div className="fiche">
-      <Apercu doc={d} vise={vise} viser={setVise} remplir={(t) => vise && changer(vise, ARGENT.includes(vise) ? (/[\d\s.,]+/.exec(t.replace(/^\D+/, ''))?.[0].trim() ?? t) : t)} />
+      <Apercu doc={d} passage={passage} vise={vise} viser={setVise} remplir={(t) => vise && changer(vise, ARGENT.includes(vise) ? (/[\d\s.,]+/.exec(t.replace(/^\D+/, ''))?.[0].trim() ?? t) : t)} />
       <form className="fiche-champs" onSubmit={ranger} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setVise(null)}>
         <div className="fiche-etat">
           <Pastille statut={d.statut} />
@@ -199,6 +200,11 @@ function Fiche({ id, apres }: { id: number; apres?: () => void }) {
             </>
           )}
         </div>
+        <dl className="provenance">
+          <div><dt>Fichier d’origine</dt><dd>{d.origine}</dd></div>
+          {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
+          <div><dt>Reçu le</dt><dd>{moment(d.recu)}{PROVENANCES[d.source]}</dd></div>
+        </dl>
         {d.journal.length > 0 && (
           <details className="journal">
             <summary>Historique</summary>
@@ -219,9 +225,15 @@ function Lecture({ doc }: { doc: DocComplet }) {
   return <small>{comment}{comment && doc.duree_ms >= 100 && `, en ${secondes} s`}</small>
 }
 
+const AFFICHAGES: ['page' | 'texte', string][] = [['page', 'Document'], ['texte', 'Texte lu']]
+
 /** Aperçu des pages. Le surligneur montre d'où vient chaque information ; cliquer une ligne la copie dans le champ visé. */
-function Apercu({ doc, vise, viser, remplir }: { doc: DocComplet; vise: NomChamp | null; viser: (c: NomChamp | null) => void; remplir: (t: string) => void }) {
+function Apercu({ doc, passage, vise, viser, remplir }: { doc: DocComplet; passage?: number[]; vise: NomChamp | null; viser: (c: NomChamp | null) => void; remplir: (t: string) => void }) {
   const cadre = useRef<HTMLDivElement>(null)
+  const { avertir } = useTiroir()
+  const [texte, setTexte] = useState(false)
+  const montre = useMemo(() => new Set(passage), [passage])
+  const montrer = () => cadre.current?.querySelector('.segment.passage')?.scrollIntoView({ block: 'center' })
   const marques = useMemo(() => {
     const m = new Map<number, NomChamp>()
     for (const [c, l] of Object.entries(doc.sources) as [NomChamp, number[]][]) for (const i of l) if (!m.has(i)) m.set(i, c)
@@ -230,12 +242,23 @@ function Apercu({ doc, vise, viser, remplir }: { doc: DocComplet; vise: NomChamp
   useEffect(() => {
     if (vise) cadre.current?.querySelector('.surligne.vise')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [vise])
+  if (texte)
+    return (
+      <div className="apercu">
+        <div className="apercu-choix">
+          <Choix nom="Affichage" valeur="texte" options={AFFICHAGES} changer={(v) => setTexte(v === 'texte')} />
+          <Bouton genre="discret" icone={Copy} onClick={() => navigator.clipboard.writeText(doc.texte).then(() => avertir('Texte copié.'), () => avertir('Le texte n’a pas pu être copié.', 'erreur'))}>Copier</Bouton>
+        </div>
+        <div className="texte-lu">{doc.texte.split('\n').map((l, i) => <p key={i}>{l.replaceAll('  |  ', '   ')}</p>)}</div>
+      </div>
+    )
   if (!doc.apercus) return <div className="apercu sans">{doc.statut === 'erreur' ? <p>Ce fichier ne peut pas être affiché.</p> : <p>Lecture en cours…</p>}</div>
   return (
     <div className="apercu" ref={cadre}>
+      {doc.texte && <div className="apercu-choix"><Choix nom="Affichage" valeur="page" options={AFFICHAGES} changer={(v) => setTexte(v === 'texte')} /></div>}
       {Array.from({ length: doc.apercus }, (_, p) => (
         <div className="feuille" key={p}>
-          <img src={`/api/documents/${doc.id}/apercu/${p}`} alt={`Page ${p + 1} du document`} />
+          <img src={`/api/documents/${doc.id}/apercu/${p}`} alt={`Page ${p + 1} du document`} onLoad={montrer} />
           {doc.segments.map((s, i) => {
             if (s.p !== p) return null
             const champ = marques.get(i)
@@ -243,7 +266,7 @@ function Apercu({ doc, vise, viser, remplir }: { doc: DocComplet; vise: NomChamp
             return (
               <button
                 key={i} type="button" tabIndex={-1} title={vise ? `Utiliser « ${s.t} »` : champ ? NOMS[champ] : undefined}
-                className={`segment ${champ ? 'surligne' : ''} ${cible ? 'vise' : ''}`}
+                className={`segment ${champ ? 'surligne' : ''} ${cible ? 'vise' : ''} ${montre.has(i) ? 'passage' : ''}`}
                 style={{ left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.w * 100}%`, height: `${s.h * 100}%` }}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => (vise ? remplir(s.t) : viser(champ ?? null))}

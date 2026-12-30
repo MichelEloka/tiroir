@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -19,12 +20,18 @@ CREATE TABLE IF NOT EXISTS documents(
   total_ht REAL, tva REAL, total_ttc REAL, net_a_payer REAL,
   sortie TEXT, doublon_de INTEGER, pages INTEGER DEFAULT 0, apercus INTEGER DEFAULT 0,
   segments TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '{}', texte TEXT NOT NULL DEFAULT '',
-  duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT
+  duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT, date_fichier TEXT
 );
 CREATE INDEX IF NOT EXISTS i_empreinte ON documents(empreinte);
 CREATE INDEX IF NOT EXISTS i_statut ON documents(statut);
 CREATE INDEX IF NOT EXISTS i_date ON documents(date_document);
 CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(nom, emetteur, numero, objet, texte, tokenize="unicode61 remove_diacritics 2");
+CREATE TABLE IF NOT EXISTS passages(
+  id INTEGER PRIMARY KEY, document INTEGER NOT NULL, rang INTEGER NOT NULL, page INTEGER NOT NULL, texte TEXT NOT NULL, segments TEXT NOT NULL, vecteur BLOB
+);
+CREATE INDEX IF NOT EXISTS i_passages ON passages(document);
+CREATE INDEX IF NOT EXISTS i_sans_vecteur ON passages(id) WHERE vecteur IS NULL;
+CREATE VIRTUAL TABLE IF NOT EXISTS passages_mots USING fts5(texte, content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS vus(chemin TEXT PRIMARY KEY, taille INTEGER, modifie REAL);
 CREATE TABLE IF NOT EXISTS expediteurs(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, fois INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY, document INTEGER, quand TEXT NOT NULL, action TEXT NOT NULL);
@@ -38,6 +45,10 @@ EVOLUTIONS: list[str] = [
     # 0.2.0 : l'IA se connecte seule. Un modèle choisi à la main, ou une IA coupée exprès, le reste.
     """UPDATE reglages SET valeur=json_set(valeur, '$.auto', json('false')) WHERE cle='ia' AND json_extract(valeur, '$.modele')<>'';
        UPDATE reglages SET valeur=json_set(valeur, '$.connectee', json('true')) WHERE cle='ia' AND json_extract(valeur, '$.modele')=''""",
+    # 0.3.0 : date et heure du fichier (celles du scan). Les passages sont créés par SCHEMA, puis remplis en arrière-plan.
+    # Si le modèle de vecteurs change un jour : UPDATE passages SET vecteur=NULL
+    """ALTER TABLE documents ADD COLUMN date_fichier TEXT;
+       UPDATE documents SET date_fichier=(SELECT strftime('%Y-%m-%dT%H:%M:%S', modifie, 'unixepoch', 'localtime') FROM vus WHERE vus.chemin=documents.chemin)""",
 ]
 
 
@@ -47,7 +58,7 @@ class DonneesTropRecentes(Exception):
 
 LEGERES = (
     "id, origine, source, statut, suivi, methode, doutes, type, date_document, emetteur, numero, objet, date_echeance, "
-    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite"
+    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite, date_fichier"
 )
 
 DEFAUTS = {
@@ -72,7 +83,7 @@ def maintenant() -> str:
 class Base:
     def __init__(self, fichier: Path):
         fichier.parent.mkdir(parents=True, exist_ok=True)
-        self.verrou = threading.RLock()
+        self.verrou, self.fichier = threading.RLock(), fichier
         self.c = sqlite3.connect(fichier, check_same_thread=False, isolation_level=None)
         self.c.row_factory = sqlite3.Row
         try:
@@ -116,6 +127,18 @@ class Base:
     def ecrire(self, sql: str, *args) -> int:
         with self.verrou:
             return self.c.execute(sql, args).lastrowid
+
+    @contextmanager
+    def transaction(self):
+        """Tout ou rien, et une seule écriture sur le disque."""
+        with self.verrou:
+            self.c.execute("BEGIN")
+            try:
+                yield
+            except BaseException:
+                self.c.execute("ROLLBACK")
+                raise
+            self.c.execute("COMMIT")
 
     # ---- réglages
 

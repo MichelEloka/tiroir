@@ -41,7 +41,7 @@ export function Fournisseur({ etat, version, relire, children }: { etat: Etat; v
       const ids: number[] = []
       for (const f of fichiers) {
         try {
-          const r = await api<{ documents: number[] }>('POST', `/api/import${parametres({ nom: f.name, source })}`, f)
+          const r = await api<{ documents: number[] }>('POST', `/api/import${parametres({ nom: f.name, source, modifie: f.lastModified })}`, f)
           ids.push(...r.documents)
         } catch (e) {
           avertir(e instanceof Erreur ? e.message : `« ${f.name} » n’a pas pu être ajouté.`, 'erreur')

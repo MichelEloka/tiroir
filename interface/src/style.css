@@ -180,6 +180,13 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .titre-liste { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
 
 .liste { display: grid; }
+.source { display: flex; align-items: flex-start; gap: 13px; width: 100%; padding: 12px 8px; border: 0; border-top: 1px solid var(--trait); background: none; text-align: left; }
+.source:last-child { border-bottom: 1px solid var(--trait); }
+.source:hover { background: var(--surface); }
+.source .source-fichier { margin-top: 1px; }
+.source q { display: -webkit-box; margin-top: 7px; padding-left: 11px; border-left: 3px solid var(--surligneur); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 14px; line-height: 1.5; quotes: none; }
+.apprend { padding-bottom: 6px; }
+.consultes { margin: 6px 0 -4px; font-weight: 620; color: var(--encre-2); }
 .ligne-doc { display: flex; align-items: center; gap: 13px; width: 100%; padding: 10px 8px; border: 0; border-top: 1px solid var(--trait); background: none; text-align: left; }
 .ligne-doc:last-child { border-bottom: 1px solid var(--trait); }
 .ligne-doc:hover { background: var(--surface); }
@@ -201,6 +208,14 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .feuille img { display: block; width: 100%; }
 .segment { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; mix-blend-mode: multiply; }
 .segment:hover { background: rgb(11 143 126 / 0.18); }
+.segment.passage { background: rgb(255 225 77 / 0.55); box-shadow: 0 0 0 3px rgb(255 225 77 / 0.55); }
+.apercu-choix { display: flex; justify-content: space-between; gap: 8px; }
+.texte-lu { padding: 22px 26px; border-radius: 4px; background: var(--surface); font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.texte-lu p { min-height: 0.7em; }
+.provenance { display: grid; gap: 5px; padding-top: 12px; border-top: 1px solid var(--trait); font-size: 14px; }
+.provenance div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.provenance dt { color: var(--encre-2); }
+.provenance dd { margin: 0; overflow-wrap: anywhere; }
 .surligne { background: rgb(255 225 77 / 0.42); }
 .surligne:hover { background: rgb(255 214 31 / 0.65); }
 .surligne.vise { background: #ffdc2b; box-shadow: 0 0 0 3px #ffdc2b; }
@@ -242,6 +257,11 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .onglets-papier button { padding: 8px 14px; border: 1.5px solid transparent; border-bottom: 0; border-radius: 9px 9px 0 0; margin-bottom: -1.5px; background: none; color: var(--encre-2); font-weight: 560; }
 .onglets-papier button:hover { color: var(--encre); background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .onglets-papier button[aria-selected='true'] { border-color: var(--trait-fort); background: var(--surface); color: var(--encre); font-weight: 640; box-shadow: 0 1.5px 0 var(--surface); }
+.onglets-papier button small { margin-left: 6px; color: var(--encre-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.tiroirs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 14px; }
+.tiroirs select { max-width: 320px; }
+.trouve mark { padding: 0 2px; border-radius: 3px; background: var(--surligneur); color: #14231f; }
+.proches > p { margin-bottom: 12px; color: var(--encre-2); }
 .table-ligne { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) 112px 104px 112px; align-items: center; gap: 14px; padding: 10px 8px; border-bottom: 1px solid var(--trait); }
 .table-ligne:hover { background: var(--surface); }
 .table-lien { position: absolute; inset: 0; border: 0; background: none; }

@@ -1,8 +1,8 @@
 import { FileText, Mail, PenLine, Receipt, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { aller } from './contexte'
-import { dateCourte, euros, nomFichier, STATUTS, TYPES } from './format'
-import type { Doc, Statut, TypeDoc } from './types'
+import { dateCourte, euros, moment, nomFichier, STATUTS, TYPES } from './format'
+import type { Doc, Extrait, Statut, TypeDoc } from './types'
 
 export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
   ButtonHTMLAttributes<HTMLButtonElement> & { genre?: 'principal' | 'simple' | 'discret' | 'danger'; icone?: LucideIcon }) {
@@ -64,6 +64,24 @@ export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; n
         )}
       </span>
       {droite ?? (doc.total_ttc != null && <span className="montant">{euros(doc.total_ttc)}</span>)}
+    </button>
+  )
+}
+
+/** Source d'une réponse : le document, son fichier, sa date et son heure d'arrivée, et le passage trouvé. */
+export function Source({ doc, extrait }: { doc: Doc; extrait?: Extrait }) {
+  const fichier = doc.sortie ? nomFichier(doc.sortie) : doc.origine
+  return (
+    <button type="button" className="source" title={doc.sortie ?? doc.origine} onClick={() => aller(`/document/${doc.id}${extrait?.segments.length ? `/${extrait.segments.join('-')}` : ''}`)}>
+      <IconeType type={doc.type} />
+      <span className="ligne-doc-texte">
+        <strong>{titreDoc(doc)}</strong>
+        <small>{detailDoc(doc)}{doc.date_document && `, ${dateCourte(doc.date_document)}`}</small>
+        <small className="source-fichier">{fichier}{extrait && `, page ${extrait.page + 1}`}</small>
+        <small>Reçu le {moment(doc.recu)}{fichier !== doc.origine && `, sous le nom ${doc.origine}`}</small>
+        {extrait && <q>{extrait.texte.replaceAll('  |  ', ' · ').replaceAll('\n', ' ')}</q>}
+      </span>
+      {doc.total_ttc != null && <span className="montant">{euros(doc.total_ttc)}</span>}
     </button>
   )
 }
