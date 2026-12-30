@@ -72,6 +72,24 @@ def passer_devant(fenetre: int) -> None:
     u.SetForegroundWindow(f)
 
 
+def tenir_dans_l_ecran(fenetre: int) -> None:
+    """Centre la fenêtre et la réduit s'il le faut : beaucoup d'écrans de portables sont moins hauts qu'elle, surtout quand Windows agrandit le texte."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Ecran(ctypes.Structure):  # MONITORINFO
+        _fields_ = [("taille", w.DWORD), ("entier", w.RECT), ("libre", w.RECT), ("drapeaux", w.DWORD)]
+
+    u, f, r, e = ctypes.WinDLL("user32"), w.HWND(fenetre), w.RECT(), Ecran(taille=ctypes.sizeof(Ecran))
+    u.MonitorFromWindow.restype, u.MonitorFromWindow.argtypes = w.HMONITOR, [w.HWND, w.DWORD]
+    u.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.c_void_p]
+    if not u.GetWindowRect(f, ctypes.byref(r)) or not u.GetMonitorInfoW(u.MonitorFromWindow(f, 2), ctypes.byref(e)):
+        return
+    z = e.libre  # sans la barre des tâches
+    large, haut = min(r.right - r.left, z.right - z.left), min(r.bottom - r.top, z.bottom - z.top)
+    u.SetWindowPos(f, None, (z.left + z.right - large) // 2, (z.top + z.bottom - haut) // 2, large, haut, 0x14)  # ni ordre ni activation
+
+
 def commande_python(module: str) -> list[str]:
     """Même programme, autre rôle. Fonctionne aussi une fois l'application empaquetée."""
     if getattr(sys, "frozen", False):

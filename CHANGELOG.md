@@ -2,6 +2,11 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.7.1 — 30 décembre 2026
+
+- Correction : sur un petit écran, ou quand Windows agrandit le texte, la fenêtre s'ouvrait plus grande que l'écran et ses boutons du bas étaient cachés.
+- Correction : dans l'installateur, une ligne de la page « IA locale » était coupée.
+
 ## 0.7.0 — 30 décembre 2026
 
 - Tiroir vous prévient dans Windows quand un devis ou une facture arrive, avec l'expéditeur, le montant et l'échéance. Un clic sur l'alerte ouvre le document. Ce qui arrive ensemble ne fait qu'une alerte.
