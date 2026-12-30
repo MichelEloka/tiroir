@@ -830,7 +830,7 @@ ROUTES = [
     ("GET", r"/api/messagerie", "messagerie"), ("PUT", r"/api/messagerie", "messagerie"), ("POST", r"/api/messagerie/relever", "relever"), ("POST", r"/api/messagerie/ouvrir", "ouvrir_messagerie"), ("POST", r"/api/messagerie/essayer", "essayer_filtre"),
     ("POST", r"/api/import", "importer"), ("GET", r"/api/tableau", "tableau"), ("POST", r"/api/analyser", "analyser"),
     ("PUT", r"/api/reglages", "reglages"), ("GET", r"/api/reglages\.json", "exporter_reglages"), ("POST", r"/api/reglages/importer", "importer_reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
-    ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), 
+    ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"),
     ("GET", r"/api/ia/modeles", "modeles"), ("POST", r"/api/ia/connecter", "connecter"), ("POST", r"/api/ia/deconnecter", "deconnecter"),
     ("GET", r"/api/ia/catalogue", "catalogue"), ("POST", r"/api/ia/telecharger", "telecharger"), ("DELETE", r"/api/ia/telecharger", "annuler_telechargement"), ("DELETE", r"/api/ia/modeles/([\w.-]+)", "supprimer_modele"),
     ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/conversations", "conversations"), ("DELETE", r"/api/conversations", "oublier_tout"),

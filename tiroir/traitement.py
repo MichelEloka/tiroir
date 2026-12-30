@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -66,6 +67,7 @@ class Tiroir:
         self.alertes = Alertes(self)
         self.pc: dict | None = None  # mesuré une fois, à la première ouverture de la liste des modèles
         self.passage_force = False
+        self.erreur = ""  # du dernier tour, notée une seule fois
         self.dus: list = []  # ce que le prochain passage doit prendre : « dossier », ou le numéro d'une règle
         self.prochain: datetime | None = None
         self.message_dossier = ""
@@ -119,17 +121,30 @@ class Tiroir:
         self.ia.adapter()
         while not self.fin.is_set():
             self.reveil.clear()
-            if self._passage_du():
-                self.analyser_dossier(None if self.passage_force else self.dus)
-            if self._courrier_du():
-                self.messagerie.relever()
-            self.alertes.tour()
-            if self._un_document():
-                continue
-            if self.lecteur.p and time.time() - self.lecteur.dernier > REPOS_LECTEUR:
-                self.lecteur.arreter()
-                self.prevenir()
+            try:
+                if self._tour():
+                    continue
+                self.erreur = ""
+            except Exception as e:  # Tiroir veille sans fenêtre : une erreur imprévue ne doit pas arrêter la surveillance en silence
+                if (erreur := f"Erreur, nouvel essai dans un instant : {type(e).__name__}: {e}"[:300]) != self.erreur:
+                    self.erreur = erreur
+                    with contextlib.suppress(Exception):
+                        self.base.noter(None, erreur)
             self.reveil.wait(5 if self.lecteur.p else 10 if self.alertes.pages else 30)
+
+    def _tour(self) -> bool:
+        """Vrai s'il reste peut-être un document à lire."""
+        if self._passage_du():
+            self.analyser_dossier(None if self.passage_force else self.dus)
+        if self._courrier_du():
+            self.messagerie.relever()
+        self.alertes.tour()
+        if self._un_document():
+            return True
+        if self.lecteur.p and time.time() - self.lecteur.dernier > REPOS_LECTEUR:
+            self.lecteur.arreter()
+            self.prevenir()
+        return False
 
     # ---- calendrier
 

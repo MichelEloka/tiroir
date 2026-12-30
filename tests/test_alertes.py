@@ -512,3 +512,27 @@ def test_heure_des_alertes(t):
     """Les deux recherches de chaque tour passent par un index : elles ne coûtent rien, même avec des milliers de documents."""
     for sql in (f"SELECT id FROM documents WHERE {alertes.NOUVEAUX} AND alerte=1", "SELECT id FROM documents WHERE rappel=0 AND suivi='a_payer' AND +statut='classe' AND date_echeance BETWEEN 'a' AND 'b'"):
         assert any("i_alerte" in x["detail"] or "i_rappel" in x["detail"] for x in t.base.lire(f"EXPLAIN QUERY PLAN {sql}")), sql
+
+
+def test_une_erreur_imprevue_n_arrete_pas_la_surveillance(t):
+    tours = []
+
+    def tour():
+        tours.append(1)
+        if len(tours) < 3:
+            raise RuntimeError("essai")
+
+    t.alertes.tour = tour
+    fil = threading.Thread(target=t._boucle, daemon=True)
+    fil.start()
+    for n in (1, 2, 3):
+        fin = time.time() + 10
+        while len(tours) < n and time.time() < fin:
+            t.reveil.set()
+            time.sleep(0.02)
+    assert len(tours) >= 3 and fil.is_alive()
+    assert [x["action"] for x in t.base.lire("SELECT action FROM journal WHERE action LIKE 'Erreur%'")] == ["Erreur, nouvel essai dans un instant : RuntimeError: essai"]  # notée une seule fois
+    t.fin.set()
+    t.reveil.set()
+    fil.join(10)
+    assert not fil.is_alive()
