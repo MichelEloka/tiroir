@@ -47,7 +47,8 @@ def _fenetre(pid: int) -> int | None:
     def a_lui(h):
         n = w.DWORD()
         u.GetWindowThreadProcessId(P(h), ctypes.byref(n))
-        return n.value == pid and _classe(h) == "#32770"
+        # NSIS montre d'abord une petite fenêtre de vérification, sans bouton
+        return n.value == pid and _classe(h) == "#32770" and u.GetDlgItem(P(h), SUIVANT)
 
     return next((h for h in _visibles(lambda f: u.EnumWindows(f, 0)) if a_lui(h)), None)
 
