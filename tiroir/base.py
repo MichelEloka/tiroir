@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS documents(
 CREATE INDEX IF NOT EXISTS i_empreinte ON documents(empreinte);
 CREATE INDEX IF NOT EXISTS i_statut ON documents(statut);
 CREATE INDEX IF NOT EXISTS i_date ON documents(date_document);
+CREATE INDEX IF NOT EXISTS i_sortie ON documents(sortie COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS i_sans_resume ON documents(recu) WHERE resume IS NULL AND statut IN ('classe','verifier');
 CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(nom, emetteur, numero, objet, texte, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS passages(
@@ -75,8 +76,10 @@ EVOLUTIONS: list[str] = [
     """ALTER TABLE documents ADD COLUMN courriel INTEGER; ALTER TABLE documents ADD COLUMN regle INTEGER;
        ALTER TABLE documents ADD COLUMN replacer INTEGER NOT NULL DEFAULT 0""",
     # 0.6.0 : résumé écrit par l'IA locale. NULL : à faire ; vide : rien de sûr à en dire.
-    # Dossier d'entrée où le document est arrivé, et dossier de sortie où sa copie a été rangée.
-    """ALTER TABLE documents ADD COLUMN resume TEXT; ALTER TABLE documents ADD COLUMN dossier TEXT; ALTER TABLE documents ADD COLUMN racine TEXT""",
+    # Dossier d'entrée où le document est arrivé, et son dossier de sortie : jusqu'ici, il n'y en avait qu'un de chaque.
+    """ALTER TABLE documents ADD COLUMN resume TEXT; ALTER TABLE documents ADD COLUMN dossier TEXT; ALTER TABLE documents ADD COLUMN racine TEXT;
+       UPDATE documents SET dossier=e.d, racine=s.d FROM (SELECT json_extract(valeur, '$') d FROM reglages WHERE cle='entree') e, (SELECT json_extract(valeur, '$') d FROM reglages WHERE cle='sortie') s
+         WHERE source='dossier' AND e.d<>'' AND s.d<>'' AND lower(substr(chemin, 1, length(rtrim(e.d, '\\/'))))=lower(rtrim(e.d, '\\/')) AND substr(chemin, length(rtrim(e.d, '\\/'))+1, 1) IN ('\\', '/')""",
 ]
 
 

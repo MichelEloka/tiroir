@@ -86,6 +86,25 @@ def test_retirer_un_dossier_laisse_ses_documents_a_leur_place(s, t, trois, tmp_p
     assert fichiers(tmp_path / "classement atelier") == [] and not (tmp_path / "classement atelier/Devis").exists()
 
 
+def test_un_document_a_verifier_garde_la_sortie_de_son_dossier_retire(t, trois, tmp_path):
+    trois("atelier/b.pdf", contenu=AUTRE[:2])
+    [d] = traiter(t)
+    assert d["statut"] == "verifier"
+    t.base.regler(autres=[])
+    t.valider(d["id"], {"type": "courrier", "date_document": "2026-11-04"})
+    assert len(fichiers(tmp_path / "classement atelier")) == 1 and fichiers(tmp_path / "sortie") == []
+
+
+def test_les_copies_d_une_sortie_retiree_ne_sont_pas_reprises(t, trois, tmp_path):
+    t.base.regler(autres=[{"entree": str(tmp_path / "atelier"), "sortie": str(tmp_path / "entree" / "classement atelier")}])
+    trois("atelier/b.pdf", contenu=AUTRE)
+    traiter(t)
+    t.base.regler(autres=[])
+    assert len(fichiers(tmp_path / "entree/classement atelier")) == 1 and t.nouveaux() == 0
+    trois("entree/classement atelier/ajouté à la main.pdf")
+    assert t.nouveaux() == 1
+
+
 def test_changer_la_sortie_d_un_seul_dossier(t, trois, tmp_path):
     trois("atelier/b.pdf", contenu=AUTRE)
     [d] = traiter(t)

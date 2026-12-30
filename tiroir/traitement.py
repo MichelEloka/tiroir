@@ -191,12 +191,14 @@ class Tiroir:
                     regle = regles_nom.pour_fichier(r["regles"], f.name)
                     if (regle["id"] if regle and regle["frequence"] else "dossier") not in dus:
                         continue
-                if any(f.resolve().is_relative_to(s) for s in sorties):
+                vrai = f.resolve()
+                if any(vrai.is_relative_to(s) for s in sorties):
                     continue
                 s = f.stat()
                 vu = self.base.un("SELECT taille, modifie FROM vus WHERE chemin=?", str(f))
-                if not vu or (vu["taille"], vu["modifie"]) != (s.st_size, s.st_mtime):
-                    yield f, s, entree
+                if vu and (vu["taille"], vu["modifie"]) == (s.st_size, s.st_mtime) or self.base.un("SELECT 1 FROM documents WHERE sortie=? COLLATE NOCASE", str(f)):
+                    continue  # déjà pris, ou copie rangée par Tiroir dans une sortie que l'utilisateur a retirée depuis
+                yield f, s, entree
             except OSError:
                 continue
 
@@ -263,7 +265,8 @@ class Tiroir:
         e = empreinte(chemin)
         jumeau = self.base.un("SELECT id FROM documents WHERE empreinte=? AND statut NOT IN ('doublon','ignore') ORDER BY id LIMIT 1", e)
         ident = self.base.ajouter(
-            empreinte=e, origine=nom, chemin=str(chemin), source=source, courriel=courriel, dossier=dossier,
+            empreinte=e, origine=nom, chemin=str(chemin), source=source, courriel=courriel,
+            dossier=dossier, racine=str(dossiers.sortie_de({"dossier": dossier}, self.base.reglages())) if dossier else None,
             statut="doublon" if jumeau else "attente", doublon_de=jumeau["id"] if jumeau else None,
             date_fichier=datetime.fromtimestamp(chemin.stat().st_mtime).isoformat(timespec="seconds"),
         )

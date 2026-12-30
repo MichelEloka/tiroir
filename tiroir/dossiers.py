@@ -27,7 +27,7 @@ def arrivee(fichier: Path, r: dict) -> Path | None:
 
 
 def sortie_de(d: dict, r: dict) -> Path:
-    """Où ranger ce document. Si son dossier d'entrée n'est plus dans la liste, sa copie reste dans la sortie où elle est déjà."""
+    """Où ranger ce document. Si son dossier d'entrée n'est plus dans la liste, il garde la sortie qu'il avait."""
     if d.get("dossier"):
         for e, s in couples(r):
             if e == Path(d["dossier"]):
