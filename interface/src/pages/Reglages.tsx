@@ -1,33 +1,38 @@
-import { Cpu, Download, FolderOpen, MemoryStick, Power, RefreshCw, X } from 'lucide-react'
+import { Cpu, Download, FolderOpen, FolderSync, ListFilter, Mail, MemoryStick, Monitor, Power, RefreshCw, Sparkles, Tag, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, envoyer, lire, useLecture } from '../api'
 import { Bouton, Choix, Interrupteur, Page } from '../composants'
 import { aller, useTiroir } from '../contexte'
+import { Couples } from '../Couples'
 import { moment, taille, pluriel } from '../format'
 import { Avancement } from '../MiseAJour'
 import { ConstructeurNom } from '../NomFichier'
-import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
+import { ChoixFrequence } from '../reglagesCommuns'
+import { Transfert } from '../Transfert'
 import type { Catalogue as CatalogueIa, Etat, ModeleIa, Reglages as R } from '../types'
+import { Messagerie } from './Messagerie'
+import { Regles } from './Regles'
 
-type Onglet = 'dossiers' | 'nom' | 'ia' | 'ordinateur'
-const ONGLETS: [Onglet, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
+export const ONGLETS: [string, string, LucideIcon][] = [
+  ['dossiers', 'Dossiers et fréquence', FolderSync], ['nom', 'Nom des fichiers', Tag], ['regles', 'Règles', ListFilter], ['messagerie', 'Messagerie', Mail], ['ia', 'IA locale', Sparkles], ['ordinateur', 'Cet ordinateur', Monitor],
+]
 
 export function Reglages({ onglet }: { onglet: string }) {
   const { etat, relire, tenter } = useTiroir()
   const r = etat.reglages
   const changer = async (corps: Partial<{ [K in keyof R]: K extends 'ia' ? Partial<R['ia']> : R[K] }>, message?: string) => {
-    await tenter(() => api('PUT', '/api/reglages', corps), message)
+    const fait = await tenter(() => api('PUT', '/api/reglages', corps), message)
     await relire()
+    return fait
   }
   return (
     <Page titre="Réglages">
       <div className="onglets-papier" role="tablist" aria-label="Réglages">
-        {ONGLETS.map(([c, n]) => <button key={c} type="button" role="tab" aria-selected={onglet === c} onClick={() => aller(`/reglages/${c}`)}>{n}</button>)}
+        {ONGLETS.map(([c, n, Icone]) => <button key={c} type="button" role="tab" aria-selected={onglet === c} onClick={() => aller(`/reglages/${c}`)}><Icone size={17} aria-hidden />{n}</button>)}
       </div>
       {onglet === 'dossiers' && (
         <div className="reglages">
-          <ChoixDossier nom="Dossier d’entrée" aide="Tiroir y prend les nouveaux documents, sous-dossiers compris." valeur={r.entree} nuage={etat.nuage.entree} changer={(entree) => changer({ entree }, 'Dossier d’entrée enregistré.')} />
-          <ChoixDossier nom="Dossier de sortie" aide="Il reçoit les copies renommées. Les documents déjà rangés restent où ils sont." valeur={r.sortie} nuage={etat.nuage.sortie} changer={(sortie) => changer({ sortie }, 'Dossier de sortie enregistré.')} />
+          <Couples enregistrer={([premier, ...autres], message) => changer({ ...premier!, autres }, message)} />
           <section><h2>Fréquence d’analyse</h2><ChoixFrequence valeur={r.frequence} changer={(frequence) => changer({ frequence })} /></section>
           <Alertes valeur={r.alerte_jours} changer={(alerte_jours) => changer({ alerte_jours })} />
           <MesNoms noms={r.mes_noms} changer={(mes_noms) => changer({ mes_noms })} />
@@ -36,9 +41,11 @@ export function Reglages({ onglet }: { onglet: string }) {
       {onglet === 'nom' && (
         <div className="reglages">
           <ConstructeurNom modele={r.modele} changer={(modele) => changer({ modele })} />
-          <p className="discret">Le nouveau modèle sert aux prochains documents. Ceux déjà rangés gardent leur nom.</p>
+          <p className="discret">Le nouveau modèle sert aux prochains documents. Ceux déjà rangés gardent leur nom. Pour nommer certains fichiers autrement, créez une <a href="#/reglages/regles">règle</a>.</p>
         </div>
       )}
+      {onglet === 'regles' && <Regles />}
+      {onglet === 'messagerie' && <Messagerie />}
       {onglet === 'ia' && <IaLocale changer={changer} />}
       {onglet === 'ordinateur' && <Ordinateur changer={changer} />}
     </Page>
@@ -75,7 +82,7 @@ function MesNoms({ noms, changer }: { noms: string[]; changer: (n: string[]) => 
 
 const AVIS = { adapte: 'Adapté à cet ordinateur', juste: 'Possible, mais lent', lourd: 'Trop lourd pour cet ordinateur' }
 
-function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promise<void> }) {
+function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const { ia } = etat.reglages
   const { valeur: modeles, relire: chercher } = useLecture<ModeleIa[]>('/api/ia/modeles', etat.telechargement ? 1 : 0)
@@ -107,10 +114,10 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
           {modeles?.map((m) => {
             const actif = ia.connectee && ia.modele === m.modele && ia.moteur === m.moteur
             return (
-              <li key={m.moteur + m.modele} className={actif ? 'actif' : ''}>
+              <li key={m.moteur + m.modele} className={actif ? 'actif' : ''} title={m.modele}>
                 <div>
-                  <strong>{m.nom}</strong>
-                  <small>{taille(m.taille)}, {m.moteur === 'ollama' ? 'via Ollama' : 'moteur intégré'}. <span className={`avis-${m.avis}`}>{AVIS[m.avis]}</span></small>
+                  <strong>{m.nom} <span className="parametres">{m.parametres}</span></strong>
+                  <small>{[modeles.some((x) => x !== m && x.nom === m.nom && x.parametres === m.parametres) && m.modele, taille(m.taille), m.moteur === 'ollama' ? 'via Ollama' : 'moteur intégré'].filter(Boolean).join(', ')}. <span className={`avis-${m.avis}`}>{AVIS[m.avis]}</span></small>
                 </div>
                 {actif ? <Bouton genre="danger" onClick={deconnecter}>Déconnecter</Bouton> : <Bouton onClick={() => connecter(m)}>Connecter</Bouton>}
               </li>
@@ -138,6 +145,14 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
         <p className="discret">{ia.usage === 'econome' ? 'Conseillé : l’IA ne répond que sur les informations manquantes, puis libère la mémoire.' : 'Plus lent : l’IA relit tout, même les documents déjà clairs.'}</p>
       </section>
       <section>
+        <h2>Réponses de l’assistant</h2>
+        <Choix nom="Réponses de l’assistant" valeur={ia.reponses} changer={(reponses) => changer({ ia: { reponses } })} options={[['developpees', 'Développées'], ['courtes', 'Courtes']]} />
+        <p className="discret">{etat.ia.courtes ? 'Le modèle connecté se trompe souvent : ses réponses restent courtes, quel que soit ce choix.' : ia.reponses === 'developpees' ? 'L’IA explique sa réponse et parle de chaque document trouvé. Les comptes et les totaux restent calculés par Tiroir.' : 'Plus rapide : l’essentiel en une ou deux phrases, sans commentaire sur les totaux.'}</p>
+      </section>
+      <label className="ligne-reglage"><span><strong>Résumer chaque document</strong><small>L’IA écrit deux ou trois phrases par document, et l’assistant s’en sert pour vos recherches. Les nouveaux sont résumés à leur arrivée, les anciens quand vous n’utilisez pas l’ordinateur.{etat.passages.resumes > 0 && ` ${pluriel(etat.passages.resumes, 'résumé écrit', 'résumés écrits')}.`}{ia.resumes && ia.connectee && etat.passages.a_resumer > 0 && ` ${pluriel(etat.passages.a_resumer, 'document attend', 'documents attendent')} le leur.`}</small></span>
+        <Interrupteur nom="Résumer chaque document" actif={ia.resumes} changer={(v) => changer({ ia: { resumes: v } })} />
+      </label>
+      <section>
         <h2>Libérer la mémoire après</h2>
         <Choix nom="Mise en veille" valeur={String(ia.repos)} changer={(v) => changer({ ia: { repos: Number(v) } })} options={[['30', '30 secondes'], ['120', '2 minutes'], ['600', '10 minutes']]} />
       </section>
@@ -151,7 +166,7 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
 const NIVEAUX = { conseille: 'Conseillé pour cet ordinateur', possible: 'Possible', prudence: 'Déconseillé ici', impossible: 'Impossible ici' }
 
 /** Modèles essayés avec Tiroir. L'avis vient d'une mesure de cet ordinateur ; ceux qu'il ne peut pas faire tourner sont grisés. */
-function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
+function Catalogue({ rafraichir }: { rafraichir: () => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const t = etat.telechargement
   const { valeur, erreur } = useLecture<CatalogueIa>('/api/ia/catalogue', t ? 1 : 0)
@@ -175,8 +190,8 @@ function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
           return (
             <li key={m.id} className={m.etat}>
               <div>
-                <strong>{m.surnom} <span className={`niveau n-${m.etat}`}>{NIVEAUX[m.etat]}</span></strong>
-                <small>{m.nom}, {taille(m.taille)}. {m.etat === 'impossible' ? m.raison : `Environ ${m.attente} par réponse, ${m.justes} bonnes réponses sur ${m.sur} à nos essais.`}</small>
+                <strong title={m.fichier}>{m.nom} <span className="parametres">{m.parametres}</span> <span className={`niveau n-${m.etat}`}>{NIVEAUX[m.etat]}</span></strong>
+                <small>{m.surnom}, {taille(m.taille)}. {m.etat === 'impossible' ? m.raison : `Environ ${m.attente} par réponse, ${m.justes} bonnes réponses sur ${m.sur} à nos essais.`}</small>
                 {averti === m.id && <p className="bandeau">{m.raison}</p>}
                 {enCours && (t.erreur ? <p className="bandeau">{t.erreur}</p> : <progress value={t.fait} max={t.total} aria-label="Téléchargement" />)}
               </div>
@@ -196,7 +211,7 @@ function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
   )
 }
 
-function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => Promise<void> }) {
+function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => Promise<unknown> }) {
   const { etat, relire, tenter, avertir } = useTiroir()
   const { maj } = etat
   const [cherche, setCherche] = useState(false)
@@ -224,7 +239,7 @@ function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => P
   )
 }
 
-function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme']; maj?: { auto: boolean } }) => Promise<void> }) {
+function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme']; maj?: { auto: boolean } }) => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const { memoire: m, coeurs, reglages } = etat
   const [auto, setAuto] = useState<boolean | null>(null)
@@ -255,6 +270,7 @@ function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['th
       <label className="ligne-reglage"><span><strong>Démarrer avec Windows</strong><small>Nécessaire pour les passages automatiques. Seul le service démarre, sans fenêtre.</small></span>
         <Interrupteur nom="Démarrer avec Windows" actif={auto ?? false} disabled={auto === null} changer={(actif) => tenter(async () => setAuto((await envoyer<{ actif: boolean }>('/api/demarrage', { actif })).actif))} />
       </label>
+      <Transfert />
       <MisesAJour changer={changer} />
       <section>
         <h2>Apparence</h2>

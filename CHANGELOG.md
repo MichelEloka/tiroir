@@ -2,6 +2,37 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.6.0 — 30 décembre 2026
+
+- L'assistant répond avec des phrases : combien de documents, de qui, ce qu'il reste à payer, et de quoi ils parlent. Les chiffres sont toujours calculés par Tiroir, jamais par l'IA.
+- Un clic sur un fichier cité dans une réponse l'ouvre.
+- Il suit la conversation : « et en décembre ? », « lesquelles sont en retard ? », « résume la deuxième ». Un bouton ouvre la liste des documents dont il parle.
+- Il comprend « mes dépenses par mois », « ma facture la plus élevée », « que dois-je payer en premier ? », « quels courriers parlent de travaux ? ».
+- Avec l'IA locale, chaque document reçoit un court résumé, affiché sur sa fiche et au survol des documents cités par l'assistant, qui s'en sert aussi pour ses recherches. À arrêter si besoin dans Réglages > IA locale.
+- Plusieurs conversations restent ouvertes à la fois, une par onglet.
+- Autant de dossiers d'entrée que vous voulez, chacun avec son dossier de sortie : Réglages > Dossiers et fréquence.
+- Nouveau bouton « Analyser maintenant » : vos dossiers, votre messagerie ou un autre dossier, tout de suite.
+- Quand les documents sont nombreux : pages, liste serrée, dossiers par expéditeur ou par mois, et recherche rapide avec Ctrl + K.
+- La liste montre les nouveaux noms ou les noms d'origine, au choix. L'assistant connaît les deux : « comment s'appelle maintenant scan_0042.pdf ? ».
+- Un clic sur le nom d'un dossier l'ouvre sur l'ordinateur.
+- Messagerie : surveillez les adresses, les titres, ou les deux. Les motifs (« regex ») sont acceptés, et une aide permet de les essayer.
+- Les heures se choisissent sur une pendule, les dates sur un calendrier.
+- Vos réglages s'enregistrent dans un fichier, à donner à un collègue ou à charger sur un autre ordinateur : Réglages > Cet ordinateur.
+- Interface plus lisible, et mode sombre avec le bouton en bas à gauche.
+- Correction : si l'IA cite un montant ou une date absents des documents, Tiroir le signale sous sa réponse.
+
+## 0.5.0 — 30 décembre 2026
+
+- Tiroir lit et range aussi les fichiers Word, Excel, PowerPoint, LibreOffice, texte et les e-mails Outlook (.msg), sans que ces logiciels soient installés.
+- De nouvelles catégories apparaissent toutes seules, avec leur onglet : contrats, comptes rendus, attestations… Tiroir les crée quand un document en a besoin.
+- Vous pouvez aussi créer, renommer ou supprimer une catégorie, et déplacer des documents : cochez-les, ou faites-les glisser sur un onglet. L'assistant et la recherche suivent aussitôt.
+- Nouveau, Réglages > Règles : reconnaissez des fichiers à leur nom, leur extension ou leur contenu, et choisissez leur nom, leur dossier, leur catégorie et le moment où ils sont rangés. Une règle peut aussi ranger des fichiers que Tiroir ne sait pas lire, comme des plans.
+- Nouveau, Réglages > Messagerie : Tiroir prend les documents reçus dans Outlook classique ou Thunderbird, selon l'expéditeur ou le titre. Rien n'est modifié dans votre messagerie et aucun mot de passe n'est demandé.
+- Un e-mail glissé dans un dossier de messagerie nommé « Tiroir » est toujours pris.
+- Le tableau de bord montre les documents par catégorie.
+- Correction : le bouton « Télécharger » d'un document ne fonctionnait plus depuis la 0.4.0.
+- Correction : la date de fin d'un contrat pouvait être prise pour la date du document.
+
 ## 0.4.0 — 30 décembre 2026
 
 - Tiroir se met à jour depuis sa propre fenêtre. Quand une version est disponible, il le dit à l'ouverture et vous choisissez : mettre à jour maintenant ou plus tard. Un bouton permet aussi de chercher une mise à jour dans Réglages > Cet ordinateur.

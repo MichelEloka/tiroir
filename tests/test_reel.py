@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import time
+from datetime import datetime
 
 import psutil
 import pytest
@@ -131,3 +132,209 @@ def test_parcours_complet_dans_le_navigateur():
         page.locator(".proches .source", has_text="Mairie").wait_for()
 
         assert page.erreurs == [] and page.exterieur == []
+
+
+def test_categories_regles_et_formats_dans_le_navigateur():
+    """Word, Excel et e-mail rangés ; une catégorie créée, remplie par glisser-déposer, renommée puis supprimée ; une règle de nom."""
+    from bureautique import docx, msg, xlsx
+
+    with service(APPDATA="") as (d, i, p), fenetre(i) as page:
+        preparer(d, i)
+        e, sortie = d / "entree", d / "sortie"
+        contrat = docx(["# CONTRAT DE MAINTENANCE", "Entre Ascenseurs Imaginaires SAS, d'une part, et Société Modèle", "Fait à Ville, le 3 février 2026"])
+        (e / "a.docx").write_bytes(contrat)
+        (e / "ventes.xlsx").write_bytes(xlsx([["Client", "Montant"], ["Atelier Fictif", 1250.5]], "Ventes"))
+        (e / "Horaires.msg").write_bytes(msg("Changement d'horaires", "Garage Modèle", "contact@garage.example", "Bonjour, ouverture à 10 h.", datetime(2026, 12, 5, 14, 30)))
+        for f in e.iterdir():
+            os.utime(f, (time.time() - 60,) * 2)
+        api(i, "POST", "/api/analyser", {})
+        attendre(lambda: api(i, "GET", "/api/etat")["compte"]["classe"] == 3)
+        assert (sortie / "Contrats/2026/2026-02-03_Contrat_Ascenseurs-Imaginaires-SAS.docx").exists()
+
+        page.reload()
+        page.get_by_role("link", name="Documents").click()
+        page.get_by_role("tab", name="Tableaux").wait_for()
+        page.get_by_role("button", name="Catégorie", exact=True).click()
+        page.get_by_role("textbox", name="Nom").fill("Vie du local")
+        page.keyboard.press("Enter")
+        page.get_by_role("tab", name="Vies du local").wait_for()
+        page.get_by_role("tab", name="Tout").click()
+        page.locator(".table-ligne", has_text="Garage Modèle").drag_to(page.get_by_role("tab", name="Vies du local"))
+        attendre(lambda: list(sortie.glob("Vies du local/2026/*.msg")))
+        page.get_by_label(re.compile("Choisir .*Ascenseurs-Imaginaires")).check()
+        page.get_by_label("Déplacer vers").select_option("vie-du-local")
+        attendre(lambda: len(list(sortie.glob("Vies du local/2026/*"))) == 2)
+        page.get_by_role("tab", name="Vies du local").click()
+        page.get_by_role("button", name="Renommer").click()
+        page.get_by_role("textbox", name="Nom").fill("Immeuble")
+        page.keyboard.press("Enter")
+        attendre(lambda: len(list(sortie.glob("Immeubles/2026/*_Immeuble_*"))) == 2 and not (sortie / "Vies du local").exists())
+        page.get_by_role("button", name="Supprimer la catégorie…").click()
+        page.get_by_label("Déplacer ses documents vers").select_option("contrat")
+        page.get_by_role("button", name="Supprimer la catégorie", exact=True).click()
+        attendre(lambda: len(list(sortie.glob("Contrats/2026/*"))) == 2)
+        page.locator(".table-lien").first.click()
+        page.locator(".feuille img").first.wait_for()
+        page.get_by_text("Aperçu simplifié").wait_for()
+
+        page.goto(page.url.split("#")[0] + "#/reglages/regles")
+        (e / "plan 1.dwg").write_bytes(b"plan" * 40)
+        os.utime(e / "plan 1.dwg", (time.time() - 60,) * 2)
+        page.get_by_role("button", name="Nouvelle règle").click()
+        page.get_by_label("Son nom").fill("Plans")
+        page.get_by_label("Extension").fill("dwg")
+        page.get_by_text("1 fichier en attente").wait_for()
+        page.get_by_role("radio", name="Nom propre à cette règle").click()
+        page.get_by_label("Dossier à ajouter").fill("Atelier")
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="+ Nom d’origine").click()
+        page.get_by_role("button", name="Enregistrer la règle").click()
+        page.get_by_text(".dwg : nom choisi par la règle").wait_for()
+        api(i, "POST", "/api/analyser", {})
+        attendre(lambda: list(sortie.rglob("Atelier/*_plan-1.dwg")))
+
+        page.get_by_role("tab", name="Messagerie").click()
+        page.get_by_role("heading", name="Votre messagerie").wait_for()
+        assert page.erreurs == [] and page.exterieur == []
+
+
+def test_noms_e_mails_heures_et_transfert_des_reglages(tmp_path):
+    """Les deux noms d'un fichier, la pendule, le calendrier, les filtres d'e-mails expliqués, et les réglages donnés à un collègue."""
+    from bureautique import docx
+
+    boite = tmp_path / "Thunderbird"
+    (boite / "Profiles/essai/Mail").mkdir(parents=True)
+    (boite / "profiles.ini").write_text("[Profile0]\nPath=Profiles/essai\nIsRelative=1\nDefault=1\n", "utf-8")
+    fichier = tmp_path / "reglages.json"
+    with service(APPDATA=str(tmp_path)) as (d, i, p), fenetre(i, 924, 580) as page:
+        preparer(d, i)
+        (d / "entree/scan 7.docx").write_bytes(docx(["# CONTRAT DE MAINTENANCE", "Entre Ascenseurs Imaginaires SAS, d'une part, et Société Modèle", "Fait à Ville, le 3 février 2026"]))
+        os.utime(d / "entree/scan 7.docx", (time.time() - 60,) * 2)
+        api(i, "POST", "/api/analyser", {})
+        attendre(lambda: api(i, "GET", "/api/etat")["compte"]["classe"] == 1)
+        page.reload()
+
+        # le nouveau nom d'abord, l'ancien d'un clic
+        page.get_by_role("link", name="Documents").click()
+        page.locator(".table-ligne", has_text="2026-02-03_Contrat_Ascenseurs-Imaginaires-SAS.docx").wait_for()
+        page.get_by_role("radio", name="Noms d’origine").click()
+        page.locator(".table-ligne", has_text="scan 7.docx").wait_for()
+        page.get_by_role("radio", name="Nouveaux noms").click()
+
+        # une date choisie sur le calendrier
+        page.locator(".table-lien").first.click()
+        page.get_by_role("button", name="Date du document : choisir").click()
+        assert page.locator(".calendrier:popover-open").count() == 1 and page.locator(".volet-temps:visible").count() == 1
+        page.get_by_role("button", name="Mois suivant").click()
+        page.get_by_role("button", name="dimanche 15 mars 2026").click()
+        assert page.locator("input[type=date]").first.input_value() == "2026-03-15"
+
+        # une heure choisie sur la pendule, toujours entière à l'écran ; sur un ordinateur lent, aucun des choix rapprochés ne se perd
+        page.goto(page.url.split("#")[0] + "#/reglages/dossiers")
+        page.evaluate("""() => { const f = window.fetch; window.vite = f
+            window.fetch = async (u, o) => { if (o?.method === 'PUT') await new Promise((r) => setTimeout(r, 1500)); return f(u, o) } }""")
+        page.get_by_role("radio", name="Chaque semaine").click()
+        page.get_by_role("radio", name="Mercredi").click()
+        page.get_by_role("button", name="Heure de passage : choisir").click()
+        cadran = page.locator(".pendule-cadran").bounding_box()
+        assert cadran["y"] >= 0 and cadran["y"] + cadran["height"] <= 580
+        page.get_by_role("radio", name="Matin").click()
+        page.mouse.click(cadran["x"] + cadran["width"] * 0.86, cadran["y"] + cadran["height"] / 2)  # 3 h
+        page.mouse.click(cadran["x"] + cadran["width"] / 2, cadran["y"] + cadran["height"] * 0.86)  # 30 min
+        page.get_by_role("button", name="OK").click()
+        attendre(lambda: api(i, "GET", "/api/etat")["reglages"]["frequence"] == {"mode": "semaine", "heure": "03:30", "jour": 2})
+        page.evaluate("() => { window.fetch = window.vite }")
+
+        # les e-mails : le titre seulement, avec un motif compris grâce à l'aide
+        page.get_by_role("tab", name="Messagerie").click()
+        page.locator("li", has_text="Thunderbird").get_by_role("button", name="Connecter").click()
+        page.get_by_role("button", name="Comment ça marche ?").click()
+        page.get_by_role("status").get_by_text("Cet e-mail est pris.").wait_for()
+        page.get_by_label("Vous recevez un e-mail intitulé").fill("Bonnes vacances")
+        page.get_by_text("Cet e-mail n’est pas pris.").wait_for()
+        for exemple in page.locator(".exemples-motifs button").all():  # chaque exemple de l'aide dit vrai
+            exemple.click()
+            page.locator(".verdict.oui").wait_for()
+        page.get_by_label("Vous écrivez dans Tiroir").fill("facture(")
+        page.locator(".verdict.non").wait_for()
+        page.get_by_role("button", name="J’ai compris").click()
+        page.get_by_role("radio", name="Les titres").click()
+        assert page.get_by_label("Adresse de l’expéditeur").count() == 0
+        page.get_by_label("Titre contenant").fill("^(facture|devis)")
+        page.locator(".filtre").get_by_label("Motif").check()
+        page.get_by_role("button", name="Enregistrer", exact=True).click()
+        m = attendre(lambda: (r := api(i, "GET", "/api/messagerie")["reglages"])["filtres"] and r)
+        assert m["surveiller"] == "titres" and m["filtres"] == [{"expediteur": "", "titre": "^(facture|devis)", "motif": True}]
+
+        page.get_by_role("tab", name="Cet ordinateur").click()
+        with page.expect_download() as envoi:
+            page.get_by_role("link", name="Enregistrer dans un fichier").click()
+        envoi.value.save_as(fichier)
+        assert page.erreurs == [] and page.exterieur == []
+
+    with service(APPDATA="") as (d, i, p), fenetre(i) as page:  # le collègue, au premier lancement
+        page.get_by_label("Fichier de réglages").set_input_files(str(fichier))
+        page.get_by_role("heading", name="Charger ces réglages ?").wait_for()
+        page.get_by_text("Chaque mercredi à 03:30").wait_for()
+        page.get_by_role("button", name="Charger", exact=True).click()
+        page.get_by_text("Réglages chargés.").wait_for()
+        suite = page.get_by_role("button", name="Continuer")
+        page.get_by_label("Dossier d’entrée").fill(str(d / "entree"))
+        suite.click()
+        page.get_by_label("Dossier de sortie").fill(str(d / "sortie"))
+        suite.click()
+        assert page.get_by_role("radio", name="Mercredi").is_checked() and page.locator("input[type=time]").input_value() == "03:30"
+        suite.click()
+        page.get_by_role("button", name="Ouvrir Tiroir").click()
+        page.get_by_role("link", name="Documents").wait_for()
+        r = api(i, "GET", "/api/etat")["reglages"]
+        assert r["frequence"]["heure"] == "03:30" and r["messagerie"]["filtres"][0]["titre"] == "^(facture|devis)" and not r["messagerie"]["actif"]
+        assert r["entree"] == str(d / "entree")
+        assert page.erreurs == [] and page.exterieur == []
+
+
+def test_plusieurs_dossiers_d_entree_dans_le_navigateur(tmp_path):
+    """Un deuxième dossier d'entrée, avec sa propre sortie : ajouté, analysé seul, puis retiré."""
+    from bureautique import docx
+
+    def poser(f, titre):
+        f.write_bytes(docx([titre, "Entre Ascenseurs Imaginaires SAS, d'une part, et Société Modèle", "Fait à Ville, le 3 février 2026"]))
+        os.utime(f, (time.time() - 60,) * 2)
+
+    with service() as (d, i, p), fenetre(i, 1100, 700) as page:
+        preparer(d, i)
+        (d / "atelier").mkdir()
+        page.goto(page.url.split("#")[0] + "#/reglages/dossiers")
+        page.get_by_role("button", name="Ajouter un dossier d’entrée").click()
+        ajout = page.get_by_role("group", name="Nouveau dossier d’entrée")
+        ajout.get_by_role("textbox", name="Nouveau dossier d’entrée").fill(str(d / "sortie" / "dedans"))
+        ajout.get_by_role("button", name="Ajouter").click()
+        page.get_by_text("doit être en dehors du dossier de sortie").wait_for()  # refusé, la saisie reste
+        ajout.get_by_role("textbox", name="Nouveau dossier d’entrée").fill(str(d / "atelier"))
+        ajout.get_by_label("Son dossier de sortie").fill(str(d / "classement atelier"))
+        ajout.get_by_role("button", name="Ajouter").click()
+        atelier = page.get_by_role("group", name="Dossier atelier")
+        atelier.wait_for()
+        assert api(i, "GET", "/api/etat")["reglages"]["autres"] == [{"entree": str(d / "atelier"), "sortie": str(d / "classement atelier")}]
+
+        # les deux dossiers sont proposés à l'analyse, avec ce qui les attend
+        poser(d / "entree/a.docx", "# CONTRAT DE MAINTENANCE"), poser(d / "atelier/b.docx", "# CONTRAT DE LOCATION")
+        page.get_by_role("button", name="Choisir où analyser").click()
+        page.locator(".menu-ligne", has_text="atelier").get_by_text("1 nouveau fichier").wait_for()
+        page.locator(".menu-ligne button", has_text="atelier").first.click()
+        attendre(lambda: list((d / "classement atelier").glob("Contrats/2026/*.docx")))
+        assert not list((d / "sortie").rglob("*.docx"))
+        page.goto(page.url.split("#")[0] + "#/")
+        page.get_by_role("button", name="Ouvrir un dossier d’entrée").click()  # une petite liste : rien ne s'ouvre au hasard
+        assert page.locator(".lieux:popover-open button").all_inner_texts() == ["entree", "atelier"]
+        page.keyboard.press("Escape")
+        page.locator(".ligne-doc, .liste a, .liste button").first.click()
+        page.locator(".futur-nom").get_by_text("classement atelier › Contrats › 2026").wait_for()
+        page.get_by_text("dans le dossier « atelier »").wait_for()
+
+        page.goto(page.url.split("#")[0] + "#/reglages/dossiers")
+        page.get_by_role("group", name="Dossier atelier").get_by_role("button", name="Ne plus regarder ce dossier").click()
+        page.get_by_text("Tiroir ne regarde plus « atelier ».").wait_for()
+        attendre(lambda: api(i, "GET", "/api/etat")["reglages"]["autres"] == [])
+        assert list((d / "classement atelier").glob("Contrats/2026/*.docx")) and (d / "atelier/b.docx").exists()
+        assert page.exterieur == []

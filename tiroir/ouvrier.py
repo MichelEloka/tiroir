@@ -16,7 +16,8 @@ import sys
 import time
 from pathlib import Path
 
-PAGES_LUES = 6  # au-delà, seules les premières pages et la dernière sont lues
+PAGES_LUES = 6  # au-delà, un scan n'est lu que sur ses premières pages et la dernière : l'OCR est lent
+PAGES_TEXTE = 200  # le texte déjà présent dans un PDF ne coûte presque rien : il est lu en entier, pour l'assistant
 LARGEUR_APERCU = 1100
 ECHELLE_OCR = 200 / 72
 
@@ -151,6 +152,10 @@ def traiter(demande: dict) -> dict:
         for s in liste:
             segments.append({"p": p, **{k: round(v, 4) if isinstance(v, float) else v for k, v in s.items()}})
 
+    from . import textes
+
+    if chemin.suffix.lower() in textes.FORMATS:
+        return textes.traiter(chemin, prefixe)
     if chemin.suffix.lower() == ".pdf":
         import pypdfium2 as pdfium
 
@@ -162,10 +167,13 @@ def traiter(demande: dict) -> dict:
                 donnees = bytes(piece.get_data())
                 if len(donnees) < 5_000_000:
                     facturx = donnees.decode("utf-8", "replace")
-        a_lire = list(range(min(pages, PAGES_LUES))) + ([pages - 1] if pages > PAGES_LUES else [])
-        for p in a_lire:
-            page = pdf[p]
+        for p in [*range(min(pages, PAGES_TEXTE)), *([pages - 1] if pages > PAGES_TEXTE else [])]:
+            page, montree = pdf[p], p < PAGES_LUES or p == pages - 1
             trouves = segments_pdf(page) if page.get_rotation() == 0 else []
+            if not montree:
+                ajouter(p, trouves)
+                page.close()
+                continue
             if sum(len(s["t"]) for s in trouves) >= 25:
                 img = page.render(scale=LARGEUR_APERCU / page.get_size()[0]).to_numpy()
             else:

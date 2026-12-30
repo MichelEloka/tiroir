@@ -157,6 +157,18 @@ def afficher_erreur(message: str) -> None:
         print(message, file=sys.stderr)
 
 
+class Page:
+    """Ce que la page peut demander à sa fenêtre."""
+
+    _fenetre = None
+
+    def theme(self, sombre: bool) -> None:
+        from .systeme import WINDOWS, assombrir_titre
+
+        if WINDOWS and self._fenetre and self._fenetre.native:
+            assombrir_titre(self._fenetre.native.Handle.ToInt64(), bool(sombre))
+
+
 def fenetre(d: Path) -> None:
     try:
         infos = demarrer_service(d)
@@ -164,7 +176,7 @@ def fenetre(d: Path) -> None:
         afficher_erreur(str(e))
         return
     adresse = f"http://127.0.0.1:{infos['port']}/?cle={infos['cle']}"
-    from .systeme import webview2_present
+    from .systeme import webview2_present, windows_sombre
 
     try:
         import webview
@@ -180,7 +192,11 @@ def fenetre(d: Path) -> None:
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Tiroir")
-    webview.create_window("Tiroir", adresse, width=1280, height=840, min_size=(940, 620), background_color="#F1F4F3")
+    theme, page = ((appeler(infos, "GET", "/api/etat") or {}).get("reglages") or {}).get("theme"), Page()
+    sombre = theme == "sombre" or theme != "clair" and windows_sombre()
+    page._fenetre = webview.create_window(
+        "Tiroir", adresse, js_api=page, width=1280, height=840, min_size=(940, 620), background_color="#0B0F0E" if sombre else "#EFF2EF")
+    page._fenetre.events.before_show += lambda: page.theme(sombre)  # la barre de titre suit Tiroir, même si Windows est réglé autrement
     webview.start(icon=str(Path(__file__).with_name("icone.ico")))
     appeler(infos, "POST", "/api/fenetre-fermee")
 

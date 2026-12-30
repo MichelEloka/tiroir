@@ -37,7 +37,7 @@ blocs.append((f"Python {sys.version.split()[0]}", (Path(sys.base_prefix) / "LICE
 blocs += [(f"Moteur d'IA : {f.stem}", f.read_text("utf-8", "replace")) for f in [*sorted((RACINE / "installeur/licences").glob("*.txt")), RACINE / "moteur/LICENSE-LLVM-OpenMP"]]
 blocs.append(("Recherche par le sens : bekko-embedding-v1-a8m", (RACINE / "vecteurs/LICENCE.txt").read_text("utf-8")))
 modules = RACINE / "interface/node_modules"
-for p in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/figtree", "@fontsource-variable/bricolage-grotesque"):
+for p in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/radio-canada", "@fontsource-variable/radio-canada-big"):
     blocs.append((f"Interface : {p}", (modules / p / "LICENSE").read_text("utf-8")))
 
 trait = "=" * 78

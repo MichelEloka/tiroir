@@ -115,7 +115,19 @@ def test_facturx():
     assert facturx.lire('<!DOCTYPE x [<!ENTITY a "b">]>' + xml) is None
 
 
+def test_un_jour_de_la_semaine_n_est_pas_un_expediteur():
+    c = regles.extraire(segs("Cantine de l'Exemple", "Lundi : velouté de courge", "Mardi : lentilles"))
+    assert c["emetteur"].valeur == "Cantine de l'Exemple"
+
+
 def test_le_lieu_et_la_date_ne_sont_jamais_l_expediteur():
     for ligne in ("Exempleville, le 14 décembre 2026", "Fait à Exempleville le 1er mars 2026"):
         c = regles.extraire(segs("Réseau Fantôme", ligne, "Société Modèle", "Objet : intervention sur votre ligne", "Votre accès sera interrompu."), {}, ["Société Modèle"])
         assert c["emetteur"].valeur == "Réseau Fantôme"
+
+
+def test_un_dossier_ne_prend_ni_nom_reserve_ni_chemin():
+    perso = {**nommage.CATEGORIES, "x": {"nom": "CON", "pluriel": "CON"}, "y": {"nom": "../../Ailleurs", "pluriel": "../../Ailleurs"}}
+    assert str(nommage.sous_dossier({"type": "x"}, {"dossiers": ["type"]}, perso)) == "CON_"
+    d = nommage.sous_dossier({"type": "y"}, {"dossiers": ["type", "texte:..\\\\.."]}, perso)
+    assert ".." not in d.parts and not d.is_absolute() and len(d.parts) == 1

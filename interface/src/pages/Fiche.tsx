@@ -1,19 +1,38 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, RotateCcw, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, LayoutList, RotateCcw, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, envoyer, useLecture } from '../api'
-import { Bouton, Choix, Page, Pastille, Vide } from '../composants'
+import { Bouton, Choix, ChoixCategorie, LienDossier, Page, Pastille, titreDoc, Vide } from '../composants'
 import { aller, ouvrirFichier, useTiroir } from '../contexte'
-import { dateCourte, lireMontant, moment, nomFichier, pluriel, SUIVIS, TYPES } from '../format'
-import type { Doc, DocComplet, NomChamp, Suivi, TypeDoc } from '../types'
+import { dateCourte, dossiersDe, lireMontant, moment, nomFichier, nomsDossiers, nomType, pluriel, SUIVIS } from '../format'
+import { ChampDate } from '../Temps'
+import type { Doc, DocComplet, NomChamp, Reglages, Suivi, TypeDoc } from '../types'
+import { Retirer } from './Documents'
 
 const ARGENT: NomChamp[] = ['total_ht', 'tva', 'total_ttc', 'net_a_payer']
 const NOMS: Record<NomChamp, string> = {
-  type: 'Type', date_document: 'Date du document', emetteur: 'Expéditeur', numero: 'Numéro', objet: 'Objet', date_echeance: 'Échéance',
+  type: 'Catégorie', date_document: 'Date du document', emetteur: 'Expéditeur', numero: 'Numéro', objet: 'Objet', date_echeance: 'Échéance',
   total_ht: 'Total HT', tva: 'TVA', total_ttc: 'Total TTC', net_a_payer: 'Net à payer',
 }
 const SUIVIS_DE: Partial<Record<TypeDoc, Suivi[]>> = { facture: ['a_payer', 'payee'], devis: ['en_attente', 'accepte', 'refuse'] }
 type Saisie = Record<NomChamp, string>
-const PROVENANCES: Record<Doc['source'], string> = { dossier: ', dans le dossier d’entrée', depot: ', déposé dans Tiroir', assistant: ', joint à une question', 'e-mail': ', par e-mail' }
+const PROVENANCES: Record<Doc['source'], string> = { dossier: 'dans le dossier d’entrée', depot: 'déposé dans Tiroir', assistant: 'joint à une question', 'e-mail': 'par e-mail' }
+
+/** Un dossier choisi à la main n'est pas un dossier d'entrée : on dit lequel. */
+function provenance(d: DocComplet, r: Reglages): string {
+  if (d.source !== 'dossier') return PROVENANCES[d.source]
+  const dossier = d.chemin.slice(0, d.chemin.search(/[\\/][^\\/]*$/))
+  const entrees = dossiersDe(r, 'entree')
+  const dedans = (e: string) => `${dossier}\\`.toLowerCase().startsWith(`${e}\\`.toLowerCase())
+  const n = d.dossier && entrees.includes(d.dossier) ? entrees.indexOf(d.dossier) : entrees.findIndex(dedans)
+  return n < 0 ? `dans ${dossier}` : entrees.length > 1 ? `dans le dossier « ${nomsDossiers(entrees)[n]} »` : PROVENANCES.dossier
+}
+/** « Factures › 2026 », précédé du dossier de sortie quand il y en a plusieurs. */
+function lieu(nom: Apercu, r: Reglages): string {
+  const sorties = dossiersDe(r, 'sortie')
+  const n = sorties.indexOf(nom.racine)
+  return [sorties.length > 1 && (nomsDossiers(sorties)[n] ?? nomFichier(nom.racine)), ...nom.dossier.split('\\')].filter(Boolean).join(' › ') || 'Dossier de sortie'
+}
+interface Apercu { nom: string; dossier: string; racine: string; regle: string | null }
 
 const enSaisie = (d: DocComplet): Saisie =>
   Object.fromEntries((Object.keys(NOMS) as NomChamp[]).map((c) => {
@@ -48,13 +67,15 @@ export function Verifier() {
       </Page>
     )
   const vers = (n: number) => setChoisi(docs[(place + n + docs.length) % docs.length]!.id)
+  const total = valeur.total + (illisibles?.total ?? 0)
   return (
     <Page
       large
       titre="À vérifier"
-      sous={docs.length > 1 ? `Document ${place + 1} sur ${docs.length}` : 'Dernier document'}
+      sous={total > 1 ? `Document ${place + 1} sur ${total.toLocaleString('fr-FR')}` : 'Dernier document'}
       actions={docs.length > 1 && (
         <>
+          <Bouton genre="discret" icone={LayoutList} onClick={() => aller('/documents/verifier')}>Voir la liste</Bouton>
           <Bouton icone={ArrowLeft} aria-label="Document précédent" onClick={() => vers(-1)} />
           <Bouton icone={ArrowRight} aria-label="Document suivant" onClick={() => vers(1)} />
         </>
@@ -71,8 +92,8 @@ export function PageDocument({ id, passage }: { id: number; passage?: number[] }
   return (
     <Page
       large
-      titre={d ? (d.emetteur ?? d.origine) : 'Document'}
-      sous={d && [d.type && TYPES[d.type], d.numero, d.date_document && dateCourte(d.date_document)].filter(Boolean).join(' · ')}
+      titre={d ? titreDoc(d) : 'Document'}
+      sous={d && [d.type && nomType(d.type), d.numero, d.date_document && dateCourte(d.date_document)].filter(Boolean).join(' · ')}
       actions={<Bouton icone={ArrowLeft} onClick={() => (history.length > 1 ? history.back() : aller('/documents'))}>Retour</Bouton>}
     >
       {erreur ? <Vide titre={erreur.message} /> : <Fiche id={id} passage={passage} />}
@@ -83,11 +104,12 @@ export function PageDocument({ id, passage }: { id: number; passage?: number[] }
 // ------------------------------------------------------------------ fiche : aperçu à gauche, informations à droite
 
 function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage?: number[] }) {
-  const { version, tenter } = useTiroir()
+  const { etat, version, tenter } = useTiroir()
   const { valeur: d, relire } = useLecture<DocComplet>(`/api/documents/${id}`, version)
   const [saisie, setSaisie] = useState<Saisie | null>(null)
   const [vise, setVise] = useState<NomChamp | null>(null)
-  const [nom, setNom] = useState<{ nom: string; dossier: string } | null>(null)
+  const [nom, setNom] = useState<Apercu | null>(null)
+  const [retrait, setRetrait] = useState(false)
   const [envoi, setEnvoi] = useState(false)
   const depart = useMemo(() => (d ? enSaisie(d) : null), [d])
   const v = saisie ?? depart
@@ -105,7 +127,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   useEffect(() => {
     if (!d || !corps) return
     const t = setTimeout(() => {
-      api<{ nom: string; dossier: string }>('POST', '/api/apercu-nom', { champs: corps, origine: d.origine }).then(setNom, () => setNom(null))
+      api<Apercu>('POST', '/api/apercu-nom', { champs: corps, document: d.id }).then(setNom, () => setNom(null))
     }, 180)
     return () => clearTimeout(t)
   }, [corps, d])
@@ -133,92 +155,135 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   return (
     <div className="fiche">
       <Apercu doc={d} passage={passage} vise={vise} viser={setVise} remplir={(t) => vise && changer(vise, ARGENT.includes(vise) ? (/[\d\s.,]+/.exec(t.replace(/^\D+/, ''))?.[0].trim() ?? t) : t)} />
-      <form className="fiche-champs" onSubmit={ranger} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setVise(null)}>
-        <div className="fiche-etat">
-          <Pastille statut={d.statut} />
-          <Lecture doc={d} />
-        </div>
-        {d.doutes.length > 0 && (
-          <ul className="doutes">{d.doutes.map(([, t], i) => <li key={i}>{t.replaceAll('\'', '’')}</li>)}</ul>
-        )}
-        {d.doublon_de && <p className="doutes">Ce fichier est identique à un document déjà reçu. <a href={`#/document/${d.doublon_de}`}>Voir l’autre</a></p>}
-
-        <fieldset disabled={enCours || d.statut === 'doublon'}>
-          <Choix nom="Type de document" valeur={v.type as TypeDoc} changer={(t) => changer('type', t)}
-            options={(Object.keys(TYPES) as TypeDoc[]).map((t) => [t, TYPES[t]])} />
-          <div className="grille-champs">
-            {champsVisibles(v.type).map((c) => (
-              <label key={c} className={`champ c-${c} ${c === 'emetteur' || (c === 'objet' && v.type !== 'facture') ? 'entier' : ''} ${doutes.has(c) ? 'doute' : ''} ${vise === c ? 'vise' : ''}`}>
-                <span>{NOMS[c]}</span>
-                <input
-                  type={c.startsWith('date_') ? 'date' : 'text'}
-                  inputMode={ARGENT.includes(c) ? 'decimal' : undefined}
-                  value={v[c]} placeholder={c.startsWith('date_') ? undefined : 'Non renseigné'}
-                  onFocus={() => setVise(c)} onChange={(e) => changer(c, e.target.value)}
-                />
-                {ARGENT.includes(c) && <i aria-hidden>€</i>}
-              </label>
-            ))}
+      <div className="fiche-cote">
+        <Resume doc={d} />
+        <form className="fiche-champs carte" onSubmit={ranger} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setVise(null)}>
+          <div className="fiche-etat">
+            <Pastille statut={d.statut} />
+            <Lecture doc={d} />
           </div>
-          {ecart && <p className="erreur-champ">HT + TVA ne donne pas le total TTC. Vérifiez les trois montants.</p>}
-          {nom && (
-            <div className="futur-nom">
-              <span>{d.statut === 'classe' && !change ? 'Rangé sous' : 'Sera rangé sous'}</span>
-              <small>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</small>
-              <strong>{d.statut === 'classe' && !change && d.sortie ? nomFichier(d.sortie) : nom.nom}</strong>
+          {d.doutes.length > 0 && (
+            <ul className="doutes">{d.doutes.map(([, t], i) => <li key={i}>{t.replaceAll('\'', '’')}</li>)}</ul>
+          )}
+          {d.doublon_de && <p className="doutes">Ce fichier est identique à un document déjà reçu. <a href={`#/document/${d.doublon_de}`}>Voir l’autre</a></p>}
+
+          <fieldset disabled={enCours || d.statut === 'doublon'}>
+            <div className="grille-champs">
+              <div className={`champ entier ${doutes.has('type') ? 'doute' : ''}`}>
+                <span>{NOMS.type}</span>
+                <ChoixCategorie nom="Catégorie" valeur={v.type} vide={v.type ? undefined : 'À choisir'} changer={(t) => t && changer('type', t)} />
+              </div>
+              {champsVisibles(v.type).map((c) => c.startsWith('date_') ? (
+                <div key={c} className={`champ c-${c} ${doutes.has(c) ? 'doute' : ''} ${vise === c ? 'vise' : ''}`}>
+                  <span>{NOMS[c]}</span>
+                  <ChampDate nom={NOMS[c]} valeur={v[c]} viser={() => setVise(c)} changer={(x) => changer(c, x)} />
+                </div>
+              ) : (
+                <label key={c} className={`champ c-${c} ${c === 'emetteur' || (c === 'objet' && v.type !== 'facture') ? 'entier' : ''} ${doutes.has(c) ? 'doute' : ''} ${vise === c ? 'vise' : ''}`}>
+                  <span>{NOMS[c]}</span>
+                  <input
+                    type="text"
+                    inputMode={ARGENT.includes(c) ? 'decimal' : undefined}
+                    value={v[c]} placeholder="Non renseigné"
+                    onFocus={() => setVise(c)} onChange={(e) => changer(c, e.target.value)}
+                  />
+                  {ARGENT.includes(c) && <i aria-hidden>€</i>}
+                </label>
+              ))}
+            </div>
+            {ecart && <p className="erreur-champ">HT + TVA ne donne pas le total TTC. Vérifiez les trois montants.</p>}
+            {nom && (
+              <div className="futur-nom">
+                <span>{d.statut === 'classe' && !change ? 'Rangé sous' : 'Sera rangé sous'}</span>
+                {d.statut === 'classe' && !change && d.sortie
+                  ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`)}>{lieu(nom, etat.reglages)}</LienDossier>
+                  : <small>{lieu(nom, etat.reglages)}</small>}
+                <strong>{d.statut === 'classe' && !change && d.sortie ? nomFichier(d.sortie) : nom.nom}</strong>
+                {nom.regle && <small>Selon votre règle « {nom.regle} »</small>}
+              </div>
+            )}
+            {(d.statut !== 'classe' || change) && (
+              <div className="rangee">
+                <Bouton genre="principal" type="submit" icone={Check} disabled={envoi || v.type === ''}>{d.statut === 'classe' ? 'Enregistrer' : 'Ranger ce document'}</Bouton>
+                {change && <Bouton genre="discret" onClick={() => setSaisie(null)}>Annuler la saisie</Bouton>}
+              </div>
+            )}
+          </fieldset>
+
+          {suivis && d.statut === 'classe' && (
+            <div className="suivi">
+              <span>Suivi</span>
+              <Choix nom="Suivi" valeur={d.suivi ?? suivis[0]!} options={suivis.map((s) => [s, SUIVIS[s]])}
+                changer={(s) => tenter(() => envoyer(`/api/documents/${id}/suivi`, { suivi: s }))} />
             </div>
           )}
-          {(d.statut !== 'classe' || change) && (
-            <div className="rangee">
-              <Bouton genre="principal" type="submit" icone={Check} disabled={envoi || v.type === ''}>{d.statut === 'classe' ? 'Enregistrer' : 'Ranger ce document'}</Bouton>
-              {change && <Bouton genre="discret" onClick={() => setSaisie(null)}>Annuler la saisie</Bouton>}
-            </div>
-          )}
-        </fieldset>
 
-        {suivis && d.statut === 'classe' && (
-          <div className="suivi">
-            <span>Suivi</span>
-            <Choix nom="Suivi" valeur={d.suivi ?? suivis[0]!} options={suivis.map((s) => [s, SUIVIS[s]])}
-              changer={(s) => tenter(() => envoyer(`/api/documents/${id}/suivi`, { suivi: s }))} />
+        </form>
+        <section className="fiche-fichier carte">
+          <h2>Le fichier</h2>
+          <div className="rangee">
+            <Bouton icone={ExternalLink} onClick={() => tenter(() => ouvrirFichier(id))}>Ouvrir</Bouton>
+            <Bouton icone={FolderOpen} onClick={() => tenter(() => envoyer(`/api/documents/${id}/montrer`))}>Voir dans le dossier</Bouton>
+            <a className="bouton simple" href={`/api/documents/${id}/fichier`} download><Download size={17} aria-hidden />Télécharger</a>
           </div>
-        )}
-
-        <div className="fiche-actions">
-          <Bouton genre="discret" icone={ExternalLink} onClick={() => tenter(() => ouvrirFichier(id))}>Ouvrir</Bouton>
-          <Bouton genre="discret" icone={FolderOpen} onClick={() => tenter(() => envoyer(`/api/documents/${id}/montrer`))}>Voir dans le dossier</Bouton>
-          <a className="bouton discret" href={`/api/documents/${id}/fichier`} download><Download size={17} aria-hidden />Télécharger</a>
-          {d.statut === 'classe' && (
-            <Bouton genre="discret" icone={Undo2} onClick={() => tenter(() => envoyer(`/api/documents/${id}/annuler`), 'Classement annulé. L’original est toujours à sa place.')}>Annuler le classement</Bouton>
+          <dl className="provenance">
+            {d.sortie && <div><dt>Nom donné par Tiroir</dt><dd>{nomFichier(d.sortie)}</dd></div>}
+            <div><dt>Nom d’origine</dt><dd>{d.origine}</dd></div>
+            {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
+            <div><dt>Reçu le</dt><dd>{moment(d.recu)}, {d.source === 'dossier' ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`, { original: true })}>{provenance(d, etat.reglages)}</LienDossier> : provenance(d, etat.reglages)}</dd></div>
+            {d.mail && <div><dt>E-mail</dt><dd>« {d.mail.objet || 'Sans objet'} », de {d.mail.nom || d.mail.adresse || 'un expéditeur inconnu'}{d.mail.date && `, le ${moment(d.mail.date)}`}</dd></div>}
+            {d.regle_nom && <div><dt>Règle appliquée</dt><dd><a href="#/reglages/regles">{d.regle_nom}</a></dd></div>}
+          </dl>
+          <div className="fiche-actions">
+            {d.statut === 'classe' && (
+              <Bouton genre="discret" icone={Undo2} onClick={() => tenter(() => envoyer(`/api/documents/${id}/annuler`), 'Classement annulé. L’original est toujours à sa place.')}>Annuler le classement</Bouton>
+            )}
+            {(d.statut === 'verifier' || d.statut === 'erreur' || d.statut === 'doublon') && (
+              <>
+                <Bouton genre="discret" icone={RotateCcw} onClick={() => tenter(() => envoyer(`/api/documents/${id}/relancer`), 'Nouvelle lecture en cours.')}>{d.statut === 'doublon' ? 'Traiter quand même' : 'Relire'}</Bouton>
+                <Bouton genre="discret" icone={Layers} onClick={async () => {
+                  if (await tenter(() => envoyer(`/api/documents/${id}/ignorer`), 'Document mis de côté. L’original est toujours à sa place.')) (apres ?? (() => aller('/documents')))()
+                }}>Mettre de côté</Bouton>
+              </>
+            )}
+            {!enCours && <Bouton genre="discret" icone={Trash2} onClick={() => setRetrait(true)}>Retirer de Tiroir…</Bouton>}
+          </div>
+          {retrait && <Retirer combien={1} fermer={() => setRetrait(false)} valider={async () => {
+            setRetrait(false)
+            if (await tenter(() => envoyer('/api/documents/oublier', { documents: [id] }), 'Document retiré de Tiroir.')) (apres ?? (() => aller('/documents')))()
+          }} />}
+          {d.conversations.length > 0 && (
+            <details className="journal">
+              <summary>Conversations sur ce document</summary>
+              <ul>{d.conversations.map((c) => <li key={c.id}><time>{moment(c.fin)}</time><a href={`#/assistant/${c.id}`}>{c.titre}</a></li>)}</ul>
+            </details>
           )}
-          {(d.statut === 'verifier' || d.statut === 'erreur' || d.statut === 'doublon') && (
-            <>
-              <Bouton genre="discret" icone={RotateCcw} onClick={() => tenter(() => envoyer(`/api/documents/${id}/relancer`), 'Nouvelle lecture en cours.')}>{d.statut === 'doublon' ? 'Traiter quand même' : 'Relire'}</Bouton>
-              <Bouton genre="discret" icone={Layers} onClick={async () => {
-                if (await tenter(() => envoyer(`/api/documents/${id}/ignorer`), 'Document mis de côté. L’original est toujours à sa place.')) (apres ?? (() => aller('/documents')))()
-              }}>Mettre de côté</Bouton>
-            </>
+          {d.journal.length > 0 && (
+            <details className="journal">
+              <summary>Historique</summary>
+              <ul>{d.journal.map((j, i) => <li key={i}><time>{new Date(j.quand).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</time>{j.action}</li>)}</ul>
+            </details>
           )}
-        </div>
-        <dl className="provenance">
-          <div><dt>Fichier d’origine</dt><dd>{d.origine}</dd></div>
-          {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
-          <div><dt>Reçu le</dt><dd>{moment(d.recu)}{PROVENANCES[d.source]}</dd></div>
-        </dl>
-        {d.conversations.length > 0 && (
-          <details className="journal">
-            <summary>Conversations sur ce document</summary>
-            <ul>{d.conversations.map((c) => <li key={c.id}><time>{moment(c.fin)}</time><a href={`#/assistant/${c.id}`}>{c.titre}</a></li>)}</ul>
-          </details>
-        )}
-        {d.journal.length > 0 && (
-          <details className="journal">
-            <summary>Historique</summary>
-            <ul>{d.journal.map((j, i) => <li key={i}><time>{new Date(j.quand).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</time>{j.action}</li>)}</ul>
-          </details>
-        )}
-      </form>
+        </section>
+      </div>
     </div>
+  )
+}
+
+/** Ce que dit le document, en deux ou trois phrases. Rien à montrer sans IA locale. */
+function Resume({ doc }: { doc: DocComplet }) {
+  const { etat, tenter } = useTiroir()
+  const possible = etat.ia.etat !== 'deconnectee' && etat.ia.etat !== 'absente' && ['classe', 'verifier'].includes(doc.statut)
+  if (!doc.resume && !possible) return null
+  return (
+    <section className="fiche-resume carte">
+      <h2>Résumé</h2>
+      {doc.resume ? <p>{doc.resume}</p> : <p className="discret">{doc.resume === '' ? 'L’IA locale n’a rien trouvé de sûr à en dire.' : 'Pas encore écrit.'}</p>}
+      <div className="rangee">
+        <small>{doc.resume_demande ? 'L’IA locale l’écrit…' : doc.resume ? 'Écrit par l’IA locale. À vérifier dans le document.' : ''}</small>
+        {possible && !doc.resume_demande && <Bouton genre="discret" icone={doc.resume ? RotateCcw : Sparkles} onClick={() => tenter(() => envoyer(`/api/documents/${doc.id}/resumer`))}>{doc.resume == null ? 'Résumer maintenant' : 'Refaire'}</Bouton>}
+      </div>
+    </section>
   )
 }
 
@@ -227,7 +292,8 @@ function Lecture({ doc }: { doc: DocComplet }) {
   const comment =
     doc.methode === 'facturx' ? 'Facture électronique, données exactes'
       : doc.methode === 'texte' ? `Texte du PDF${doc.avec_ia ? ' et IA locale' : ''}`
-        : doc.methode === 'ocr' ? `Scan lu${doc.avec_ia ? ', avec l’IA locale' : ', sans IA'}` : ''
+        : doc.methode === 'fichier' ? `Fichier lu${doc.avec_ia ? ', avec l’IA locale' : ', sans IA'}`
+          : doc.methode === 'ocr' ? `Scan lu${doc.avec_ia ? ', avec l’IA locale' : ', sans IA'}` : ''
   return <small>{comment}{comment && doc.duree_ms >= 100 && `, en ${secondes} s`}</small>
 }
 
@@ -258,7 +324,7 @@ function Apercu({ doc, passage, vise, viser, remplir }: { doc: DocComplet; passa
         <div className="texte-lu">{doc.texte.split('\n').map((l, i) => <p key={i}>{l.replaceAll('  |  ', '   ')}</p>)}</div>
       </div>
     )
-  if (!doc.apercus) return <div className="apercu sans">{doc.statut === 'erreur' ? <p>Ce fichier ne peut pas être affiché.</p> : <p>Lecture en cours…</p>}</div>
+  if (!doc.apercus) return <div className="apercu sans">{doc.statut === 'erreur' ? <p>Ce fichier ne peut pas être affiché.</p> : ['attente', 'lecture'].includes(doc.statut) ? <p>Lecture en cours…</p> : <p>Pas d’aperçu pour ce format. Le fichier a été rangé sans être ouvert.</p>}</div>
   return (
     <div className="apercu" ref={cadre}>
       {doc.texte && <div className="apercu-choix"><Choix nom="Affichage" valeur="page" options={AFFICHAGES} changer={(v) => setTexte(v === 'texte')} /></div>}
@@ -281,6 +347,7 @@ function Apercu({ doc, passage, vise, viser, remplir }: { doc: DocComplet; passa
           })}
         </div>
       ))}
+      {doc.methode === 'fichier' && <p className="discret">Aperçu simplifié : le texte est celui du fichier, pas sa mise en page.</p>}
       {doc.pages > doc.apercus && <p className="discret">{pluriel(doc.pages - doc.apercus, 'autre page', 'autres pages')} dans le fichier.</p>}
     </div>
   )

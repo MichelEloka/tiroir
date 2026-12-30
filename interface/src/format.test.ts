@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { dateCourte, echeance, joursAvant, lireMontant, passage, pluriel, taille, maintenantIso, periode } from './format'
+import { dateCourte, echeance, joursAvant, lireMontant, nomsDossiers, passage, pluriel, taille, maintenantIso, periode } from './format'
 import { graduations } from './graphiques'
 import { champsVisibles } from './pages/Fiche'
 
@@ -36,4 +36,8 @@ test('tailles, pluriels et champs utiles', () => {
 test('conversations classées par période', () => {
   expect(['2026-12-30T08:00:00', '2026-12-29T23:59:59', '2026-11-02T10:00:00'].map((d) => periode(d, J))).toEqual(['Aujourd’hui', 'Hier', 'Novembre 2026'])
   expect(maintenantIso(J)).toBe('2026-12-30T12:00:00')
+})
+test('noms courts des dossiers, distincts', () => {
+  expect(nomsDossiers(['C:\\Scans', 'D:\\Paul\\Reçus\\', 'D:\\Anna\\reçus', 'E:\\'])).toEqual(['Scans', 'Paul › Reçus', 'Anna › reçus', 'E:'])
+  expect(nomsDossiers(['C:\\Scans'])).toEqual(['Scans'])
 })

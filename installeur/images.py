@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 ICI = Path(__file__).resolve().parent
 ICONE = (ICI.parent / "interface/public/icone.svg").read_text("utf-8")
-POLICE = next((ICI.parent / "tiroir/web/assets").glob("bricolage-grotesque-latin-wght*")).as_uri()
+POLICE = next((ICI.parent / "tiroir/web/assets").glob("radio-canada-big-latin-wght*")).as_uri()
 
 
 def tiroir(y, ouvert=False):
@@ -18,7 +18,7 @@ def tiroir(y, ouvert=False):
         f'<rect x="22" y="{y + 11}" width="66" height="20" rx="3" fill="#fbf7ea"/>' if ouvert else f'<rect x="22.5" y="{y + 11.5}" width="65" height="19" rx="3" fill="none" stroke="#3d756d"/>')
 
 
-LATERALE = f"""<body style="margin:0;background:#143f3a"><style>@font-face{{font-family:B;src:url({POLICE});font-weight:200 800}}</style>
+LATERALE = f"""<body style="margin:0;background:#143f3a"><style>@font-face{{font-family:B;src:url({POLICE});font-weight:400 700}}</style>
 <div style="position:absolute;left:14px;top:18px;width:34px">{ICONE}</div>
 <div style="position:absolute;left:55px;top:19px;font:700 25px/32px B;color:#fbf7ea">Tiroir</div>
 <svg width="164" height="314" style="position:absolute;left:0;top:0">{tiroir(94, True)}{tiroir(146)}{tiroir(194)}{tiroir(242)}</svg></body>"""

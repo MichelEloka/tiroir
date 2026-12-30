@@ -10,7 +10,7 @@ import json
 import re
 from collections import Counter
 
-from .base import Base, maintenant
+from .base import Base, maintenant, nom_actuel
 from .regles import cle
 
 COLONNES = "id, conversation, quand, genre, question, reponse, utile"
@@ -44,9 +44,9 @@ class Conversations:
         """Ajoute un échange à la mémoire, et remet à jour la date et le sujet de sa conversation."""
         quand = quand or maintenant()
         reponse = "" if genre == "note" else reponse
-        docs = self.base.lire(f"SELECT type, emetteur, origine FROM documents WHERE id IN ({','.join('?' * len(sources))})", *sources)
+        docs = self.base.lire(f"SELECT type, emetteur, origine, sortie FROM documents WHERE id IN ({','.join('?' * len(sources))})", *sources)
         utile = genre == "note" or (genre == "ia" and not ECHEC.search(f" {cle(reponse)} "))
-        noms = " ".join(f"{d['emetteur'] or ''} {d['origine']}" for d in docs)
+        noms = " ".join(f"{d['emetteur'] or ''} {nom_actuel(d)} {d['origine']}" for d in docs)
         with self.base.transaction():
             self.base.ecrire("INSERT OR REPLACE INTO souvenirs(id,conversation,quand,genre,question,reponse,utile) VALUES(?,?,?,?,?,?,?)", message, conversation, quand, genre, question, reponse, int(utile))
             self.base.ecrire("INSERT INTO souvenirs_mots(rowid,texte) VALUES(?,?)", message, f"{question} {reponse} {noms}")

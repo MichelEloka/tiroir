@@ -89,6 +89,8 @@ export interface Evenement {
   extraits?: Record<number, import('./types').Extrait>
   souvenirs?: import('./types').Souvenir[]
   methode?: import('./types').Methode
+  voir?: import('./types').Voir | null
+  etape?: 'commentaire'
   texte?: string
   fin?: boolean
 }

@@ -105,6 +105,26 @@ def memoire_service() -> int:
     return psutil.Process().memory_info().rss
 
 
+def inactivite() -> float:
+    """Secondes depuis le dernier geste au clavier ou à la souris."""
+    if not WINDOWS:
+        return 0
+    import ctypes
+
+    class Geste(ctypes.Structure):
+        _fields_ = [("taille", ctypes.c_uint32), ("quand", ctypes.c_uint32)]
+
+    g = Geste(ctypes.sizeof(Geste))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(g)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - g.quand) & 0xFFFFFFFF) / 1000
+
+
+def sur_secteur() -> bool:
+    b = psutil.sensors_battery()
+    return b is None or bool(b.power_plugged)
+
+
 def ouvrir(chemin: Path) -> None:
     if WINDOWS:
         os.startfile(chemin)
@@ -182,6 +202,25 @@ def oublier_demarrage() -> None:
                 winreg.DeleteValue(k, NOM_DEMARRAGE)
     except FileNotFoundError:
         pass
+
+
+def windows_sombre() -> bool:
+    if not WINDOWS:
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def assombrir_titre(fenetre: int, sombre: bool) -> None:
+    """Barre de titre claire ou sombre. Sans effet sur les Windows qui ne le permettent pas."""
+    import ctypes
+
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(fenetre), 20, ctypes.byref(ctypes.c_int(sombre)), 4)
 
 
 def webview2_present() -> bool:

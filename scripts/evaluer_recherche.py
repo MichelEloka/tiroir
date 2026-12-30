@@ -127,8 +127,8 @@ def documents() -> dict[str, list[dict]]:
 
 
 def main() -> None:
-    from tiroir import regles, systeme
-    from tiroir.base import Base
+    from tiroir import nommage, regles, systeme
+    from tiroir.base import DEFAUTS, Base
     from tiroir.lecture import Lecteur
     from tiroir.passages import Passages
 
@@ -137,8 +137,9 @@ def main() -> None:
         base = Base(Path(tmp) / "essai.db")
         p = Passages(base, lecteur.demander, lambda: 4, systeme.racine() / "vecteurs")
         noms = {}
-        for n, (nom, s) in enumerate(docs.items(), 1):  # noms de fichier neutres : ils ne doivent pas donner la réponse
-            lus = {c: v.valeur for c, v in regles.extraire(s).items() if c in ("type", "emetteur", "numero", "objet")}
+        for n, (nom, s) in enumerate(docs.items(), 1):  # nom d'origine neutre : il ne doit pas donner la réponse ; nouveau nom comme dans l'application
+            lus = {c: v.valeur for c, v in regles.extraire(s).items() if c in ("type", "emetteur", "numero", "objet", "date_document")}
+            lus["sortie"] = nommage.nom_fichier(lus, DEFAUTS["modele"], ".pdf", f"scan_{n:04d}.pdf")
             i = base.ajouter(empreinte=nom, origine=f"scan_{n:04d}.pdf", chemin=nom, source="essai", statut="classe", segments=json.dumps(s), texte=regles.en_texte(s), **lus)
             base.indexer(i)
             noms[i] = nom

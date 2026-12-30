@@ -1,12 +1,14 @@
-import { BarChart3, Download, FolderOpen, House, MessageCircle, SearchCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { BarChart3, Download, FolderOpen, House, MessageCircle, Moon, Search, SearchCheck, SlidersHorizontal, Sun, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
-import { envoyer } from './api'
+import { BoutonAnalyse } from './Analyse'
+import { api, envoyer } from './api'
 import { Interrupteur } from './composants'
 import { aller, useTiroir } from './contexte'
 import { taille } from './format'
+import { basculerTheme } from './theme'
 import type { Etat } from './types'
 
-const TIROIRS: [string, string, LucideIcon][] = [
+export const TIROIRS: [string, string, LucideIcon][] = [
   ['', 'Accueil', House],
   ['verifier', 'À vérifier', SearchCheck],
   ['documents', 'Documents', FolderOpen],
@@ -15,12 +17,14 @@ const TIROIRS: [string, string, LucideIcon][] = [
   ['reglages', 'Réglages', SlidersHorizontal],
 ]
 
-export function Meuble({ page }: { page: string }) {
+export function Meuble({ page, chercher }: { page: string; chercher: () => void }) {
   const { etat } = useTiroir()
   const actif = page === 'document' ? 'documents' : page
   return (
     <aside className="meuble">
       <a className="marque" href="#/"><img src="/icone.svg" alt="" width={30} height={30} />Tiroir</a>
+      <BoutonAnalyse />
+      <button type="button" className="chercher" onClick={chercher}><Search size={17} aria-hidden />Rechercher<kbd>Ctrl K</kbd></button>
       <nav aria-label="Navigation principale">
         {TIROIRS.map(([cle, nom, Icone]) => (
           <a key={cle} href={`#/${cle}`} className="tiroir" aria-current={actif === cle ? 'page' : undefined}>
@@ -39,8 +43,24 @@ export function Meuble({ page }: { page: string }) {
       <div className="meuble-bas">
         <TemoinMaj />
         <TemoinIa />
+        <BoutonTheme />
       </div>
     </aside>
+  )
+}
+
+/** Clair ou sombre. Le CSS montre le bon libellé, d'après le thème de la page. */
+export function BoutonTheme() {
+  const { relire, tenter } = useTiroir()
+  return (
+    <button type="button" className="bouton-theme" onClick={async (e) => {
+      const theme = basculerTheme(e.currentTarget)
+      await tenter(() => api('PUT', '/api/reglages', { theme }))
+      await relire()
+    }}>
+      <span className="si-clair"><Moon size={18} aria-hidden />Mode sombre</span>
+      <span className="si-sombre"><Sun size={18} aria-hidden />Mode clair</span>
+    </button>
   )
 }
 
@@ -91,7 +111,7 @@ function TemoinIa() {
         <strong>IA locale</strong>
         <small>{ETATS_IA[ia.etat]}{ia.etat === 'prete' && ia.memoire > 0 && `, ${taille(ia.memoire)}`}</small>
         {t && <small>{t.erreur ? 'Modèle à reprendre' : `Téléchargement, ${Math.floor((t.fait / t.total) * 100)} %`}</small>}
-        {connectee && <small className="modele" title={ia.modele}>{ia.modele.replace(/\.gguf$/, '')}</small>}
+        {connectee && <small className="modele" title={[ia.nom, ia.parametres].filter(Boolean).join(', ')}>{ia.nom}</small>}
       </a>
       <Interrupteur nom="IA locale" actif={connectee} changer={basculer} />
     </section>

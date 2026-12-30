@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useLargeur } from './composants'
-import { euros, eurosRonds, mois, TYPES_PLURIEL } from './format'
-import type { Tableau, TypeDoc } from './types'
+import { euros, eurosRonds, mois } from './format'
+import type { Tableau } from './types'
 
 /** Carte de graphique avec sa version en tableau. */
 export function Carte({ titre, tableau, children, vide }: { titre: string; tableau: [string, string][]; children: ReactNode; vide?: string }) {
@@ -71,35 +71,19 @@ export function Colonnes({ serie }: { serie: Tableau['mois'] }) {
   )
 }
 
-export function Barres({ lignes }: { lignes: { nom: string; montant: number; detail: string; gris?: boolean; action?: () => void }[] }) {
+export function Barres({ lignes, ecrire = euros }: { lignes: { nom: string; montant: number; detail?: string; gris?: boolean }[]; ecrire?: (n: number) => string }) {
   const max = Math.max(...lignes.map((l) => l.montant), 1)
   return (
     <ul className="barres">
       {lignes.map((l) => (
-        <li key={l.nom} title={`${l.nom} : ${euros(l.montant)}, ${l.detail}`}>
+        <li key={l.nom} title={`${l.nom} : ${ecrire(l.montant)}${l.detail ? `, ${l.detail}` : ''}`}>
           <span className="barre-nom">{l.nom}</span>
           <span className="barre-piste">
             <span className={`barre ${l.gris ? 'gris' : ''}`} style={{ width: `calc((100% - 92px) * ${l.montant / max})` }} />
-            <span className="barre-valeur">{euros(l.montant)}</span>
+            <span className="barre-valeur">{ecrire(l.montant)}</span>
           </span>
         </li>
       ))}
     </ul>
-  )
-}
-
-const ORDRE: TypeDoc[] = ['facture', 'devis', 'courrier', 'avoir', 'autre']
-export function Repartition({ types }: { types: Tableau['types'] }) {
-  const parts = ORDRE.map((t) => ({ t, n: types.find((x) => x.type === t)?.n ?? 0 })).filter((p) => p.n)
-  const total = parts.reduce((s, p) => s + p.n, 0)
-  return (
-    <>
-      <div className="segments" role="img" aria-label={parts.map((p) => `${TYPES_PLURIEL[p.t]} : ${p.n}`).join(', ')}>
-        {parts.map((p) => (
-          <span key={p.t} className={`part p-${p.t}`} style={{ flexGrow: p.n }} title={`${TYPES_PLURIEL[p.t]} : ${p.n} sur ${total}`}>{p.n / total > 0.07 && p.n}</span>
-        ))}
-      </div>
-      <ul className="legende">{parts.map((p) => <li key={p.t}><i className={`p-${p.t}`} />{TYPES_PLURIEL[p.t]}</li>)}</ul>
-    </>
   )
 }

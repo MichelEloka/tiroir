@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Bouton } from '../composants'
 import { useTiroir } from '../contexte'
+import { BoutonTheme } from '../Meuble'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
+import { ChargerReglages } from '../Transfert'
 
 const ETAPES = ['Dossier d’entrée', 'Dossier de sortie', 'Fréquence', 'Nom des fichiers']
 
@@ -36,9 +38,9 @@ export function Bienvenue() {
 
   return (
     <div className="bienvenue">
-      <aside className="meuble grand" aria-hidden>
+      <aside className="meuble grand">
         <span className="marque"><img src="/icone.svg" alt="" width={34} height={34} />Tiroir</span>
-        <div className="meuble-etapes">
+        <div className="meuble-etapes" aria-hidden>
           {ETAPES.map((nom, i) => (
             <span key={nom} className={`tiroir ${i === etape ? 'actif' : ''} ${i < etape ? 'fait' : ''}`}>
               <span className="tiroir-papiers" />
@@ -46,6 +48,7 @@ export function Bienvenue() {
             </span>
           ))}
         </div>
+        <BoutonTheme />
       </aside>
       <main>
         <p className="etape">Étape {etape + 1} sur 4</p>
@@ -54,6 +57,11 @@ export function Bienvenue() {
             <h1>Où arrivent vos documents ?</h1>
             <p>Tiroir y prendra vos scans, PDF et e-mails enregistrés. Tout se passe sur cet ordinateur : rien n’est envoyé en ligne.</p>
             <ChoixDossier nom="Dossier d’entrée" aide="Par exemple, le dossier où votre scanner enregistre." valeur={entree} changer={setEntree} nuage={nuage.entree} />
+            <p className="discret">Ils arrivent à plusieurs endroits ? Vous ajouterez les autres dossiers ensuite, dans les réglages, chacun avec son dossier de sortie.</p>
+            <div className="rangee deja-regle">
+              <span className="discret">Un collègue vous a donné ses réglages ?</span>
+              <ChargerReglages genre="discret" fini={(e) => { setFrequence(e.reglages.frequence); setModele(e.reglages.modele) }} />
+            </div>
           </>
         )}
         {etape === 1 && (

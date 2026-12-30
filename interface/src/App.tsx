@@ -4,6 +4,9 @@ import { Bouton, DessinTiroir } from './composants'
 import { aller, Fournisseur, useRoute, useTiroir } from './contexte'
 import { pluriel } from './format'
 import { Meuble } from './Meuble'
+import { RechercheRapide } from './Recherche'
+import { Secours } from './Secours'
+import { appliquerTheme } from './theme'
 import { MiseAJour } from './MiseAJour'
 import { Accueil } from './pages/Accueil'
 import { Assistant } from './pages/Assistant'
@@ -18,13 +21,9 @@ import type { Etat } from './types'
 export function App() {
   const version = useVersion()
   const { valeur: etat, erreur, relire } = useLecture<Etat>('/api/etat', version)
-  const theme = etat?.reglages.theme ?? 'auto'
+  const theme = etat?.reglages.theme
   useEffect(() => {
-    const m = matchMedia('(prefers-color-scheme: dark)')
-    const appliquer = () => (document.documentElement.dataset.theme = theme === 'auto' ? (m.matches ? 'sombre' : 'clair') : theme)
-    appliquer()
-    m.addEventListener('change', appliquer)
-    return () => m.removeEventListener('change', appliquer)
+    if (theme) appliquerTheme(theme)
   }, [theme])
 
   if (!etat)
@@ -45,18 +44,37 @@ export function App() {
 function Cadre() {
   const [route] = useRoute()
   const page = route[0] ?? ''
+  const [cherche, setCherche] = useState(false)
+  const [assistant, setAssistant] = useState(page === 'assistant') // ouvert une fois, il garde ses conversations et finit ses réponses
+  if (page === 'assistant' && !assistant) setAssistant(true)
+  useEffect(() => {
+    const clavier = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return
+      e.preventDefault()
+      if (!document.querySelector('dialog[open]')) setCherche(true)
+    }
+    addEventListener('keydown', clavier)
+    return () => removeEventListener('keydown', clavier)
+  }, [])
+  useEffect(() => {
+    if (page !== 'assistant' && !history.state?.y) scrollTo(0, 0) // une nouvelle page commence en haut ; un retour reprend sa place
+  }, [page, route[1]])
   return (
     <div className="cadre">
-      <Meuble page={page} />
-      {page === '' && <Accueil />}
-      {page === 'verifier' && <Verifier />}
-      {page === 'documents' && <Documents key={route[1]} depart={route[1]} />}
-      {page === 'document' && <PageDocument key={route[1]} id={Number(route[1])} passage={route[2]?.split('-').map(Number)} />}
-      {page === 'tableau' && <TableauDeBord />}
-      {page === 'assistant' && (route[1] === 'historique' ? <Conversations /> : <Assistant demande={route[1]} />)}
-      {page === 'reglages' && <Reglages onglet={route[1] ?? 'dossiers'} />}
+      <Meuble page={page} chercher={() => setCherche(true)} />
+      <Secours lieu={route.join('/')}>
+        {page === '' && <Accueil />}
+        {page === 'verifier' && <Verifier />}
+        {page === 'documents' && <Documents key={route[1]} depart={route[1]} />}
+        {page === 'document' && <PageDocument key={route[1]} id={Number(route[1])} passage={route[2]?.split('-').map(Number)} />}
+        {page === 'tableau' && <TableauDeBord />}
+        {page === 'assistant' && route[1] === 'historique' && <Conversations />}
+        {page === 'reglages' && <Reglages onglet={route[1] ?? 'dossiers'} />}
+      </Secours>
+      {assistant && <Secours><Assistant demande={route[1]} question={route[2]} visible={page === 'assistant' && route[1] !== 'historique'} /></Secours>}
       {page !== 'assistant' && <DepotPartout />}
       <MiseAJour />
+      {cherche && <RechercheRapide fermer={() => setCherche(false)} />}
     </div>
   )
 }
@@ -83,10 +101,11 @@ function DepotPartout() {
   ) : null
 }
 
-export function useDepot(deposer: (fichiers: File[]) => void) {
+export function useDepot(deposer: (fichiers: File[]) => void, actif = true) {
   const [survol, setSurvol] = useState(false)
   const profondeur = useRef(0)
   useEffect(() => {
+    if (!actif) return
     const fichiers = (e: DragEvent) => e.dataTransfer?.types.includes('Files')
     const entrer = (e: DragEvent) => {
       if (fichiers(e) && ++profondeur.current === 1) setSurvol(true)
@@ -117,6 +136,6 @@ export function useDepot(deposer: (fichiers: File[]) => void) {
       removeEventListener('dragover', dessus)
       removeEventListener('drop', lacher)
     }
-  }, [deposer])
+  }, [deposer, actif])
   return survol
 }

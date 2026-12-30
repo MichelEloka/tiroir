@@ -37,8 +37,11 @@ a = Analysis(
     hiddenimports=collect_submodules("rapidocr", filter=lambda n: not any(m in n for m in AUTRES_MOTEURS)),
     runtime_hooks=crochets,
     excludes=["pytest", "playwright", "fpdf", "fontTools", "setuptools", "pip", "matplotlib", "IPython", "PyInstaller", "onnxruntime.quantization",
-              "onnxruntime.transformers", "onnxruntime.tools", "onnx", "tokenizers", "huggingface_hub", "hf_xet"],
+              "onnxruntime.transformers", "onnxruntime.tools", "onnx", "tokenizers", "huggingface_hub", "hf_xet", "comtypes.test"],
 )
+# bibliothèques chargées seulement au besoin : leur absence ne se verrait que chez l'utilisateur
+if absentes := {"olefile", "comtypes", "comtypes.automation"} - {n for n, *_ in a.pure}:
+    raise SystemExit(f"Il manque dans le programme : {', '.join(sorted(absentes))}")
 # la lecture vidéo d'OpenCV (30 Mo) et les langues de la boîte de dialogue ne servent pas
 a.binaries = [b for b in a.binaries if "opencv_videoio_ffmpeg" not in b[0]]
 a.datas = [d for d in a.datas if not any(x in d[0].replace("\\", "/") for x in ("tzdata", "_tk_data/images", "_tk_data/msgs", "_tcl_data/msgs"))]

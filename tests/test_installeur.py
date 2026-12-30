@@ -102,14 +102,17 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
     i = lancer_service(exe)
     ia = attendre(lambda: (e := api(i, "GET", "/api/etat")["ia"])["etat"] != "absente" and e)
     assert (ia["etat"], ia["modele"]) == ("veille", faux.name), "l'IA livrée doit se connecter seule"
-    shutil.copy(RACINE / "exemples/scan_0021.jpg", entree)
-    os.utime(entree / "scan_0021.jpg", (time.time() - 60,) * 2)
+    formats = ("scan_0021.jpg", "Horaires.msg", "contrat ascenseur.docx", "suivi clients.xlsx")  # chacun a sa bibliothèque ou son lecteur
+    for f in formats:
+        shutil.copy(RACINE / "exemples" / f, entree)
+        os.utime(entree / f, (time.time() - 60,) * 2)
     api(i, "PUT", "/api/reglages", dict(entree=str(entree), sortie=str(sortie), frequence=dict(mode="jour", heure="20:00", jour=0), pret=True))
     api(i, "POST", "/api/analyser", {})
-    attendre(lambda: api(i, "GET", "/api/etat")["compte"]["classe"] == 1)
+    attendre(lambda: api(i, "GET", "/api/etat")["compte"]["classe"] == len(formats))
+    assert {"contrat", "e-mail", "tableau"} <= {c["cle"] for c in api(i, "GET", "/api/etat")["categories"]}
     assert api(i, "POST", "/api/demarrage", {"actif": True})["actif"]
     range_ = [f for f in sortie.rglob("*") if f.is_file()]
-    assert len(range_) == 1
+    assert len(range_) == len(formats)
 
     # mise à jour pendant que Tiroir tourne : il est fermé, remplacé, puis relancé
     suivante = fabriquer("9.0.0", tmp_path / "suivante.exe")
@@ -118,7 +121,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
     assert not ancien.is_running() and registre(FICHE, "DisplayVersion") == "9.0.0" and registre(FICHE, "InstallLocation") == str(dossier)
     i = attendre(lambda: (DONNEES / "service.json").exists() and infos(), 20)
     assert i["pid"] != ancien.pid and Path(psutil.Process(i["pid"]).exe()) == exe
-    assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1, "l'historique doit survivre à la mise à jour"
+    assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == len(formats), "l'historique doit survivre à la mise à jour"
     assert (dossier / "modeles" / faux.name).exists() and api(i, "GET", "/api/etat")["ia"]["modele"] == faux.name, "une mise à jour sans modèle garde l'IA"
     assert not (dossier / "ancienne-version").exists()
 
@@ -131,7 +134,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
     assert registre(FICHE, "DisplayVersion") == "9.0.0" and not (dossier / "ancienne-version").exists()
     (DONNEES / "service.json").unlink(missing_ok=True)
     i = lancer_service(exe)
-    assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1
+    assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == len(formats)
 
     # mise à jour coupée en plein milieu : la suivante répare
     subprocess.run([exe, "--role=quitter"], env=PROPRE, timeout=30)
@@ -152,7 +155,7 @@ def test_installer_mettre_a_jour_desinstaller(tmp_path):
     # réinstaller retrouve tout, puis désinstaller en effaçant les réglages
     assert installer(suivante, dossier) == 0
     i = lancer_service(exe)
-    assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1
+    assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == len(formats)
     subprocess.run([dossier / "Désinstaller Tiroir.exe", "/S", "/DONNEES"], env=PROPRE, timeout=60)
     attendre(lambda: not DONNEES.exists() and registre(FICHE, "DisplayVersion") is None, 30)
     assert range_[0].exists() and (entree / "scan_0021.jpg").exists(), "les documents ne sont jamais effacés"

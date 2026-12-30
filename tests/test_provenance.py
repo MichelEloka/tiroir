@@ -35,7 +35,7 @@ def deux(t, poser):
 def test_tout_est_garde(deux):
     d = deux.base.un("SELECT * FROM documents WHERE origine='scan_0042.pdf'")
     assert (d["date_fichier"], d["recu"], d["source"]) == ("2026-12-28T16:32:00", "2026-12-28T20:00:07", "dossier")
-    p = provenance(d, deux.base.reglages()["sortie"])
+    p = provenance(d, deux.base.reglages())
     for x in ("reçu le 28 décembre 2026 à 20 h 00", "fichier créé le 28 décembre 2026 à 16 h 32", "« scan_0042.pdf »", "rangé dans "):
         assert x in p
 
@@ -125,7 +125,7 @@ def test_piece_jointe_d_un_courriel(t, tmp_path):
     d = t.base.document(i)
     assert datetime.fromisoformat(d["date_fichier"]).timestamp() == datetime.fromisoformat("2026-12-01T08:15:00+01:00").timestamp()
     note = t.base.un("SELECT action FROM journal WHERE document=?", i)["action"]
-    assert "Votre facture" in note and "contact@papeterie.example" in note and "par e-mail" in provenance(d)
+    assert "Votre facture" in note and "contact@papeterie.example" in note and "par e-mail" in provenance(d, t.base.reglages())
 
 
 def test_fichier_depose_dans_la_fenetre_garde_son_heure(t):
@@ -154,3 +154,42 @@ def test_export_garde_date_et_heure(deux):
     x = zipfile.ZipFile(io.BytesIO(tableur.exporter(tableau.lister(deux.base, {})["documents"]))).read("xl/worksheets/sheet1.xml").decode()
     jours = (datetime(2026, 12, 29, 14, 5, 30) - datetime(1899, 12, 30)).total_seconds() / 86400
     assert "scan_0043.pdf" in x and f"<v>{jours:.6f}</v>" in x
+
+
+# ---- les deux noms
+
+def test_les_deux_noms_sont_en_memoire(deux):
+    d = deux.base.un("SELECT id, sortie FROM documents WHERE origine='scan_0042.pdf'")
+    noms = lambda: [p["texte"] for p in deux.base.lire("SELECT texte FROM passages WHERE document=? AND rang=-2", d["id"])]  # noqa: E731
+    nouveau = os.path.splitext(os.path.basename(d["sortie"]))[0].replace("_", " ").replace("-", " ")
+    assert noms() == [f"{nouveau} / scan 0042"]
+    assert d["id"] in [p["document"] for p in deux.passages.chercher("scan_0042")] and deux.passages.etat()["passages"] == deux.base.un("SELECT COUNT(*) n FROM passages WHERE rang>=0")["n"]
+    deux.valider(d["id"], {"emetteur": "Papeterie Rebaptisée"})  # le nouveau nom change : la mémoire suit
+    assert len(noms()) == 1 and "Papeterie Rebaptisée" in noms()[0] and "scan 0042" in noms()[0]
+    deux.annuler(d["id"])
+    assert noms() == ["scan 0042"]  # plus rangé : il n'a que son nom d'origine
+
+
+@pytest.mark.parametrize("question", [
+    "Comment s'appelle maintenant scan_0042.pdf ?", "Quel est le nouveau nom de scan_0042 ?", "Quel est l'ancien nom de la facture de Plomberie Imaginaire ?",
+    "Comment s'appelait la facture de Plomberie Imaginaire ?", "Quel est le nom d'origine de la facture de Plomberie Imaginaire ?", "En quoi a été renommé le fichier « scan_0042 » ?",
+])
+def test_question_sur_un_nom(deux, question):
+    nom = os.path.basename(deux.base.un("SELECT sortie FROM documents WHERE origine='scan_0042.pdf'")["sortie"])
+    texte, ev = demander(deux, question)
+    assert texte == f"« {nom} » : c'est son nom actuel. À l'origine, ce fichier s'appelait « scan_0042.pdf »." and ev["methode"] == "calcul"  # le nouveau d'abord
+
+
+@pytest.mark.parametrize("question, but", [
+    ("Comment s'appelle le client mécontent ?", ""), ("Quel est le nouveau nom de la société Exemple ?", ""), ("Comment s'appelle le directeur de la régie ?", ""),
+    ("Comment s'appelle le fournisseur de la facture F2451 ?", ""), ("Quels documents ont été renommés ?", "nom"), ("Quel est le nom du fichier ?", "source"),
+])
+def test_un_nom_de_personne_n_est_pas_un_nom_de_fichier(question, but):
+    vu = assistant.comprendre(question, [])["but"]
+    assert vu == but if but else vu != "nom"
+
+
+def test_tri_par_nom(deux):
+    from tiroir import tableau
+    nouveaux = [os.path.basename(d["sortie"]) for d in tableau.lister(deux.base, {"tri": "nom"})["documents"]]
+    assert nouveaux == sorted(nouveaux, key=str.lower) and [d["origine"] for d in tableau.lister(deux.base, {"tri": "origine"})["documents"]] == ["scan_0042.pdf", "scan_0043.pdf"]

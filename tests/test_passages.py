@@ -49,7 +49,7 @@ def test_les_passages_suivent_la_vie_du_document(t, poser):
     assert not t.passages.chercher("travaux de voirie") and t.passages.chercher("inscription cantine")
     t.ignorer(d)
     assert not t.passages.chercher("inscription cantine")
-    assert t.base.un("SELECT COUNT(*) n FROM passages")["n"] == 1
+    assert t.base.un("SELECT COUNT(*) n FROM passages WHERE rang>=0")["n"] == 1
 
 
 def test_les_documents_deja_lus_sont_appris_sans_relecture(t, poser):
@@ -99,7 +99,7 @@ def lettres(t):
 
 @avec_modele
 def test_recherche_par_le_sens(lettres):
-    assert lettres.passages.etat() == {"passages": lettres.passages.etat()["passages"], "attente": 0, "souvenirs": 0, "sens": True}
+    assert lettres.passages.etat() == {"passages": lettres.passages.etat()["passages"], "attente": 0, "souvenirs": 0, "sens": True, "resumes": 0, "a_resumer": lettres.passages.etat()["a_resumer"]}
     for question, attendu in [*ORDINAIRES, ("Est-ce que mes lunettes sont prises en charge ?", "mutuelle"), ("Quel salarié doit voir un docteur ?", "medecine")]:
         assert lettres.noms[lettres.passages.chercher(question)[0]["document"]] == attendu, question
     un = next(iter(lettres.noms))

@@ -7,7 +7,7 @@ import io
 import json
 import random
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -180,6 +180,25 @@ MODELE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"""
 
 
+def bureau(poser) -> None:
+    """Fichiers de bureau : leur catégorie n'existe pas encore, Tiroir doit la créer."""
+    from bureautique import docx, msg, odt, pptx, rtf, xlsx
+
+    poser("contrat ascenseur.docx", docx([
+        "# CONTRAT DE MAINTENANCE", "Entre Ascenseurs Imaginaires SAS, d'une part,", "et Société Modèle, d'autre part, il est convenu ce qui suit.", "Article 1 : le prestataire visite l'installation chaque mois.",
+        [["Prestation", "Prix HT"], ["Visite mensuelle", "120,00 €"], ["Dépannage", "180,00 €"]], "Article 2 : chaque facture est payable à trente jours.", "Fait à Exempleville, le 3 février 2026",
+    ], "Ascenseurs Imaginaires SAS, SIRET 000 000 111 00011"), type="contrat", date_document="2026-02-03", emetteur="Ascenseurs Imaginaires SAS")
+    poser("CR équipe.odt", odt([
+        "# Compte rendu de la réunion d'équipe du 12 mars 2026", "Présents : Camille, Dominique, Alix", "La facture n° 4512 du chauffagiste est contestée.", "Prochaine réunion le 9 avril 2026.",
+    ]), type="compte-rendu", date_document="2026-03-12")
+    poser("attestation.rtf", rtf(["ATTESTATION", "", "Je soussigné, Dominique Exemple, atteste que Alix Modèle est salariée depuis le 4 mai 2021.", "", "Exempleville, le 8 octobre 2026"]), type="attestation", date_document="2026-10-08")
+    poser("suivi clients.xlsx", xlsx([["Client", "Début", "Montant"], ["Atelier Fictif", datetime(2026, 3, 2), 1250.5], ["Garage Modèle", datetime(2026, 4, 15), 980]], "Suivi"), type="tableau")
+    poser("projet.pptx", pptx([["Projet d'atelier", "Calendrier et budget"], ["Budget", "Machines : 12 000 €", "Travaux : 8 500 €"]]), type="presentation")
+    poser("Horaires.msg", msg("Changement d'horaires", "Garage Modèle", "contact@garage-modele.example", "Bonjour,\n\nLe garage ouvrira à 10 h dès lundi.\n", datetime(2026, 12, 5, 14, 30), ident="<horaires@garage-modele.example>"),
+          type="e-mail", date_document="2026-12-05", emetteur="Garage Modèle")
+    poser("consignes.txt", "Consignes de fermeture\n\nClé du local : armoire du couloir.\nBaisser le chauffage à 16 degrés.\nFermer les volets côté rue.\n".encode(), type="procedure")
+
+
 def main(dossier: Path) -> None:
     dossier.mkdir(parents=True, exist_ok=True)
     attendu: dict[str, dict] = {}
@@ -298,6 +317,7 @@ def main(dossier: Path) -> None:
     (dossier / "Votre facture.eml").write_bytes(bytes(m))
     attendu["Facture 2612-118.pdf"] = dict(type="facture", date_document="2026-12-21", emetteur=S["papier"]["nom"], numero="2612-118", date_echeance="2027-01-20", **v)
 
+    bureau(poser)
     (dossier / "attendu.json").write_text(json.dumps(attendu, ensure_ascii=False, indent=1), "utf-8")
     print(f"{len(attendu)} documents fictifs dans {dossier} (référence : {aujourdhui:%d/%m/%Y})")
 

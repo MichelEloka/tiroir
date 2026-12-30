@@ -80,7 +80,9 @@ def test_email_et_piece_jointe_piegee(s, t):
     assert (t.dossier / "imports" / "demarrage.pdf").exists()
     m = EmailMessage()
     m.set_content("Sans pièce jointe")
-    assert appel(s, "POST", "/api/import?nom=vide.eml", bytes(m))[0].status == 415
+    r, v = appel(s, "POST", "/api/import?nom=vide.eml", bytes(m))  # le message lui-même devient un document
+    assert r.status == 200 and [t.base.document(i)["origine"] for i in v["documents"]] == ["vide.eml"]
+    assert appel(s, "POST", "/api/import?nom=abime.eml", b"")[0].status in (400, 415)
 
 
 def test_reglages_refuses(s, tmp_path):
@@ -145,3 +147,21 @@ def test_dossier_synchronise_en_ligne(monkeypatch):
     assert nuage(r"C:\Users\x\OneDrive - Exemple\Documents") == "OneDrive"
     assert nuage(r"D:\Dropbox\scans") == "Dropbox"
     assert nuage(r"C:\Users\x\Tiroir") == ""
+
+
+def test_reglages_des_resumes_et_des_reponses(s, t):
+    r, v = appel(s, "PUT", "/api/reglages", {"ia": {"resumes": False, "reponses": "courtes", "modele": "pirate"}})
+    ia = v["reglages"]["ia"]
+    assert r.status == 200 and (ia["resumes"], ia["reponses"], ia["modele"]) == (False, "courtes", "")
+    assert appel(s, "PUT", "/api/reglages", {"ia": {"reponses": "bavardes"}})[0].status == 400
+    i = t.base.ajouter(empreinte="a", origine="a.pdf", chemin="a", source="dossier", statut="classe", type="courrier", texte="mot " * 60)
+    r, v = appel(s, "POST", f"/api/documents/{i}/resumer", {})
+    assert r.status == 409 and "IA locale" in v["erreur"]
+
+
+def test_la_liste_accepte_les_filtres_de_l_assistant(s, t):
+    for n, jour in enumerate(("2026-12-01T10:00:00", "2026-12-20T10:00:00")):
+        i = t.base.ajouter(empreinte=str(n), origine=f"{n}.pdf", chemin=str(n), source="dossier", statut="classe", type="courrier", texte="")
+        t.base.changer(i, recu=jour)
+    assert appel(s, "GET", "/api/documents?recu_du=2026-12-15&recu_au=2026-12-31T23:59:59")[1]["total"] == 1
+    assert appel(s, "GET", "/api/documents?recu_du=2026-12-15")[1]["total"] == 2  # un seul bord : ignoré, sans erreur

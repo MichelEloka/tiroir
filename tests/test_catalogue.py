@@ -71,7 +71,7 @@ def test_un_modele_faible_n_est_jamais_conseille():
 def petits(monkeypatch):
     """Trois faux modèles de quelques octets : léger, moyen, énorme."""
     contenus = {"leger": b"L" * 300_000, "moyen": b"M" * 700_000, "enorme": b"E" * 900_000}
-    liste = [{"id": i, "nom": i.title(), "surnom": i.title(), "depot": "essai/depot", "revision": "abc", "fichier": f"{i}.gguf", "taille": len(c), "sha256": hashlib.sha256(c).hexdigest(),
+    liste = [{"id": i, "nom": i.title(), "parametres": "1 milliard de paramètres", "surnom": i.title(), "depot": "essai/depot", "revision": "abc", "fichier": f"{i}.gguf", "taille": len(c), "sha256": hashlib.sha256(c).hexdigest(),
               "memoire": m * Go, "secondes": 10, "justes": j, "sur": 31, "defaut": "", "licence": "essai"} for (i, c), m, j in zip(contenus.items(), (1, 2, 900), (20, 25, 30))]
     monkeypatch.setattr(catalogue, "MODELES", liste)
     par_id = {m["id"]: m for m in liste}
@@ -96,7 +96,7 @@ def test_page_de_l_installateur(tmp_path, petits):
     assert (c["pc"]["nombre"], c["pc"]["defaut"], c["pc"]["deja"]) == ("3", "2", "")
     assert (tmp_path / "conseil.ini").read_bytes()[:2] == b"\xff\xfe"  # sans cette marque, Windows perd les accents
     assert "cœurs" in c["pc"]["texte"] and "conseillé" in c["2"]["nom"]
-    assert c["1"]["detail"].startswith("fourni, sans téléchargement") and "à télécharger" in c["2"]["detail"]
+    assert c["1"]["detail"].startswith("Leger. Fourni, sans téléchargement") and "à télécharger" in c["2"]["detail"]
     assert c["3"]["etat"] == "impossible" and "mémoire" in c["3"]["detail"]
 
 
@@ -223,3 +223,17 @@ def test_rien_n_est_telecharge_sans_demande(t, depot):
     t.telechargement.reprendre()
     time.sleep(0.2)
     assert depot["demandes"] == []
+
+
+@pytest.mark.parametrize("fichier, nom, parametres", [
+    ("Qwen3.5-2B-Q4_K_M.gguf", "Qwen 3.5", "2 milliards de paramètres"), ("gemma-4-E2B-it-Q4_K_M.gguf", "Gemma 4", "4,6 milliards de paramètres"),
+    ("llama3.2:3b", "Llama 3.2", "3 milliards de paramètres"), ("mistral-nemo:12b-instruct-2407-q4_K_M", "Mistral Nemo", "12 milliards de paramètres"),
+    ("Mixtral-8x7B-Instruct-v0.1.Q4_K_M.gguf", "Mixtral", "8 × 7 milliards de paramètres"), ("smollm2:135m", "Smollm 2", "135 millions de paramètres"),
+    ("gemma-3n-E4B-it.gguf", "Gemma 3n", ""), ("mon-modele.gguf", "Mon Modele", ""),
+])
+def test_nom_lisible_d_un_modele(fichier, nom, parametres):
+    assert catalogue.presenter(fichier) == {"nom": nom, "parametres": parametres}
+
+
+def test_la_taille_annoncee_par_le_moteur_l_emporte():
+    assert catalogue.presenter("llama3.2:latest", "3.2B")["parametres"] == "3,2 milliards de paramètres"

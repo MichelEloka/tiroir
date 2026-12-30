@@ -1,15 +1,16 @@
-import { FolderInput, Play, TriangleAlert } from 'lucide-react'
+import { Check, FolderInput, FolderOutput, ScanSearch, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { envoyer, useLecture } from '../api'
-import { Bouton, DessinTiroir, LigneDoc, Page } from '../composants'
+import { useLecture } from '../api'
+import { Bouton, DessinTiroir, LigneDoc, OuvrirDossier, Page, useSuivi } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { echeance, euros, joursAvant, passage, pluriel, STATUTS } from '../format'
+import { dossiersDe, echeance, euros, FORMATS, joursAvant, passage, pluriel, STATUTS } from '../format'
 import type { Doc } from '../types'
 
-const FORMATS = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.eml'
+const LIMITE = 8 // le service ne renvoie pas plus d'échéances : au-delà, le total serait faux
 
 export function Accueil() {
-  const { etat, version, importer, avertir, tenter } = useTiroir()
+  const { etat, version, importer, avertir, analyser, enAnalyse } = useTiroir()
+  const suivre = useSuivi()
   const { valeur: recents } = useLecture<{ documents: Doc[] }>('/api/documents?statut=classe&limite=6', version)
   // relu quand on revient sur la fenêtre : l'utilisateur vient peut-être de remplir le dossier
   const [retour, setRetour] = useState(0)
@@ -21,27 +22,27 @@ export function Accueil() {
   }, [])
   const champ = useRef<HTMLInputElement>(null)
   const { verifier, file, classe } = etat.compte
+  const plusieurs = etat.reglages.autres.length > 0
   const nouveaux = file ? 0 : (entree?.nouveaux ?? 0)
   const titre = verifier
     ? `${pluriel(verifier, 'document attend', 'documents attendent')} votre avis`
     : file
       ? `${pluriel(file, 'document', 'documents')} en cours de lecture`
       : nouveaux
-        ? `${pluriel(nouveaux, 'nouveau document', 'nouveaux documents')} dans le dossier d’entrée`
+        ? `${pluriel(nouveaux, 'nouveau document', 'nouveaux documents')} dans ${plusieurs ? 'vos dossiers' : 'le dossier'} d’entrée`
         : classe
           ? 'Tout est rangé'
           : 'Prêt à ranger vos documents'
+  const { echeances } = etat
 
   return (
     <Page
       titre={titre}
-      sous={<>Prochain passage dans le dossier d’entrée : {passage(etat.prochain).toLowerCase()}.</>}
-      actions={
-        <>
-          <Bouton icone={Play} genre={nouveaux && !verifier ? 'principal' : undefined} onClick={() => tenter(() => envoyer('/api/analyser'), 'Le dossier d’entrée est en cours d’analyse.')}>Analyser maintenant</Bouton>
-          {verifier > 0 && <Bouton genre="principal" onClick={() => aller('/verifier')}>Vérifier</Bouton>}
-        </>
-      }
+      sous={<>Prochain passage dans {plusieurs ? 'les' : 'le'} <OuvrirDossier lieu="entree">{plusieurs ? 'dossiers' : 'dossier'} d’entrée</OuvrirDossier> : {passage(etat.prochain).toLowerCase()}.</>}
+      actions={<>
+        {nouveaux > 0 && <Bouton icone={ScanSearch} genre={verifier ? 'simple' : 'principal'} disabled={enAnalyse} onClick={() => void analyser('entree')}>{nouveaux > 1 ? `Analyser les ${nouveaux} nouveaux` : 'Analyser le nouveau'}</Bouton>}
+        {verifier > 0 && <Bouton genre="principal" onClick={() => aller('/verifier')}>Vérifier</Bouton>}
+      </>}
     >
       {etat.message && (
         <p className="bandeau"><TriangleAlert size={18} aria-hidden />{etat.message} <a href="#/reglages/dossiers">Choisir un autre dossier</a></p>
@@ -50,11 +51,8 @@ export function Accueil() {
         <section className="depot">
           <DessinTiroir />
           <h2>Déposez vos documents ici</h2>
-          <p>PDF, scans, photos ou e-mails enregistrés (.eml). Vos originaux ne bougent pas.</p>
-          <div className="rangee">
-            <Bouton genre="principal" onClick={() => champ.current?.click()}>Choisir des fichiers</Bouton>
-            <Bouton icone={FolderInput} onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'entree' }))}>Dossier d’entrée</Bouton>
-          </div>
+          <p>PDF, scans, photos, Word, Excel, textes ou e-mails enregistrés. Vos originaux ne bougent pas.</p>
+          <Bouton genre="principal" onClick={() => champ.current?.click()}>Choisir des fichiers</Bouton>
           <input
             ref={champ} type="file" multiple accept={FORMATS} hidden
             onChange={async (e) => {
@@ -74,34 +72,44 @@ export function Accueil() {
             </ul>
           )}
         </section>
-        <section>
-          <div className="titre-liste">
+        <section className="carte">
+          <header>
             <h2>À payer</h2>
-            {etat.echeances.length > 0 && <a href="#/documents/a_payer">Tout voir</a>}
-          </div>
-          {etat.echeances.length ? (
-            <div className="liste">
-              {etat.echeances.slice(0, 5).map((d) => (
-                <LigneDoc key={d.id} doc={d} droite={
-                  <span className="montant">{euros(d.net_a_payer ?? d.total_ttc)}<small className={joursAvant(d.date_echeance!) < 0 ? 'retard' : ''}>{echeance(d.date_echeance!)}</small></span>
-                } />
-              ))}
-            </div>
+            {echeances.length > 0 && <a href="#/documents/a_payer">Tout voir</a>}
+          </header>
+          {echeances.length ? (
+            <>
+              <div className="liste">
+                {echeances.slice(0, 4).map((d) => (
+                  <div key={d.id} className="ligne-action">
+                    <LigneDoc doc={d} droite={
+                      <span className="montant">{euros(d.net_a_payer ?? d.total_ttc)}<small className={joursAvant(d.date_echeance!) < 0 ? 'retard' : ''}>{echeance(d.date_echeance!)}</small></span>
+                    } />
+                    <Bouton genre="discret" icone={Check} aria-label={`Marquer comme payée : ${d.emetteur ?? d.origine}`} title="Marquer comme payée" onClick={() => void suivre(d, 'payee')} />
+                  </div>
+                ))}
+              </div>
+              {echeances.length < LIMITE && <p className="total"><span>À régler d’ici {pluriel(etat.reglages.alerte_jours, 'jour')}</span><strong>{euros(echeances.reduce((s, d) => s + (d.net_a_payer ?? d.total_ttc ?? 0), 0))}</strong></p>}
+            </>
           ) : (
             <p className="discret">Aucune facture à payer dans les {etat.reglages.alerte_jours} prochains jours.</p>
           )}
         </section>
-        <section className="deux-colonnes">
-          <div className="titre-liste">
+        <section className="carte deux-colonnes">
+          <header>
             <h2>Derniers documents rangés</h2>
             <a href="#/documents">Tout voir</a>
-          </div>
+          </header>
           {recents?.documents.length ? (
             <div className="liste">{recents.documents.map((d) => <LigneDoc key={d.id} doc={d} nom />)}</div>
           ) : (
             <p className="discret">Vos documents rangés apparaîtront ici, avec leur nouveau nom.</p>
           )}
         </section>
+        <div className="raccourcis deux-colonnes">
+          <OuvrirDossier lieu="entree" bouton={FolderInput}>Ouvrir {plusieurs ? 'un' : 'le'} dossier d’entrée</OuvrirDossier>
+          <OuvrirDossier lieu="sortie" bouton={FolderOutput}>Ouvrir {dossiersDe(etat.reglages, 'sortie').length > 1 ? 'un' : 'le'} dossier de sortie</OuvrirDossier>
+        </div>
       </div>
     </Page>
   )

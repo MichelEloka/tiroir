@@ -2,7 +2,7 @@
 
 [![Tests](../../actions/workflows/tests.yml/badge.svg?branch=main)](../../actions/workflows/tests.yml)
 
-Application Windows qui lit les courriers scannés, devis et factures, leur donne un nom clair et range une copie au bon endroit. Tout se passe sur l'ordinateur : aucun document ne part en ligne, et les originaux ne sont jamais modifiés.
+Application Windows qui lit les courriers scannés, devis, factures et autres documents, leur donne un nom clair et range une copie au bon endroit. Tout se passe sur l'ordinateur : aucun document ne part en ligne, et les originaux ne sont jamais modifiés.
 
 ![Page d'accueil de Tiroir, avec des documents fictifs](docs/accueil.png)
 
@@ -47,20 +47,74 @@ Aucun document, aucun réglage et aucune question ne quitte l'ordinateur. Tiroir
 
 Ces sites voient l'adresse IP de l'ordinateur, comme pour toute page web, et le nom « Tiroir ». Chaque fichier reçu est comparé à son empreinte SHA-256 avant d'être utilisé : celle que GitHub annonce pour une mise à jour, celle inscrite dans Tiroir pour un modèle.
 
+## Dossiers
+
+Tiroir regarde autant de dossiers d'entrée que voulu (100 au plus), chacun avec son dossier de sortie : Réglages > Dossiers et fréquence.
+
+| Situation | Ce que fait Tiroir |
+|---|---|
+| Plusieurs entrées vers la même sortie | Permis |
+| Un dossier d'entrée dans un autre | Ses fichiers sont pris une seule fois et suivent sa propre sortie |
+| Un dossier d'entrée dans un dossier de sortie | Refusé : Tiroir reprendrait ses propres copies |
+| E-mails et fichiers déposés dans Tiroir | Rangés dans la sortie du premier dossier |
+| Le même fichier dans deux dossiers d'entrée | Copié une seule fois, signalé comme doublon |
+| Dossier introuvable (disque débranché, réseau coupé) | Signalé, les autres sont lus quand même |
+| Dossier retiré de la liste | Rien n'est supprimé. Ses documents gardent leur sortie, même corrigés plus tard |
+
+La fréquence, le modèle de nom et les règles valent pour tous les dossiers.
+
+## Documents lus
+
+| Genre | Formats |
+|---|---|
+| Scans et PDF | `.pdf`, `.png`, `.jpg`, `.tif`, `.bmp`, `.webp` |
+| Texte | `.docx`, `.doc`, `.odt`, `.rtf`, `.txt`, `.md`, `.html` |
+| Tableaux | `.xlsx`, `.ods`, `.csv`, `.tsv` |
+| Présentations | `.pptx`, `.odp` |
+| E-mails | `.eml`, `.msg`, avec leurs pièces jointes |
+
+Ni Word, ni Excel, ni Outlook ne sont nécessaires. Les autres fichiers restent dans le dossier d'entrée, sauf si une règle dit quoi en faire.
+
+**Catégories.** Courriers, devis et factures sont là au départ. Les autres (contrats, comptes rendus, attestations…) apparaissent avec leur onglet dès qu'un document en a besoin : Tiroir reconnaît le titre d'une trentaine de genres courants, et l'IA nomme la catégorie des documents sans titre clair. L'utilisateur peut créer, renommer ou supprimer une catégorie, et déplacer un ou plusieurs documents, par exemple en les faisant glisser sur un onglet. La copie rangée, la recherche et l'assistant suivent aussitôt.
+
+**Règles** (Réglages > Règles). Une règle reconnaît des fichiers à leur nom, à leur extension, à un mot de leur contenu ou à leur catégorie. Elle peut leur donner leur propre nom, leur propre dossier et leur propre catégorie. Elle s'applique dès l'arrivée du fichier ou à son propre rythme. Un exemple s'affiche avant l'enregistrement.
+
+## Messagerie
+
+Dans Réglages > Messagerie, Tiroir prend les documents reçus par e-mail. Il surveille les adresses, les titres, ou les deux :
+
+| On écrit | Tiroir prend |
+|---|---|
+| `compta@fournisseur.fr`, `@assureur.fr` | Une adresse précise, ou toutes celles d'un domaine |
+| `facture, devis` | Un titre qui contient un de ces mots |
+| `^facture`, `2026$`, `@(assureur\|banque)\.fr$` | Ce que décrit le motif (expression régulière), si la case « Motif » est cochée |
+
+Les majuscules et les accents ne comptent pas. Le bouton « Comment ça marche ? » explique les motifs avec des exemples à essayer. Un motif qui pourrait bloquer la recherche est refusé.
+
+| Messagerie | Fonctionnement |
+|---|---|
+| Outlook classique | Lu quand Outlook est ouvert |
+| Thunderbird | Lu même quand il est fermé |
+| Nouvel Outlook | Aucun programme de l'ordinateur ne peut le lire. Faire glisser l'e-mail jusqu'au dossier d'entrée |
+
+Tiroir lit ce que la messagerie a déjà reçu sur l'ordinateur : pas de mot de passe, pas de connexion à un serveur. Aucun e-mail n'est marqué comme lu, déplacé ou supprimé. Un e-mail placé dans un dossier de messagerie nommé « Tiroir » est toujours pris.
+
 ## IA locale (facultative)
 
 Tiroir lit et range les documents courants sans IA. Une IA sert aux documents inhabituels et aux questions libres de l'assistant. Le modèle n'occupe la mémoire que lorsqu'il travaille.
 
 Modèles proposés à l'installation, puis dans Réglages > IA locale :
 
-| Modèle | Mémoire utilisée | Réponse complète | Bonnes réponses (sur 49) | Champs lus correctement (sur 194) |
-|---|---|---|---|---|
-| Minimal, Qwen3.5 0.8B | 1,3 Go | 15 s | 31, il invente parfois | 160 |
-| Léger, Qwen3.5 2B | 1,8 Go | 13 s | 37, il invente parfois | 183 |
-| Équilibré, Ministral 3 3B | 2,8 Go | 29 s | 46 | 184 |
-| Rapide, Gemma 4 E2B | 3,7 Go | 11 s | 43 | 185 |
+| Modèle | Paramètres | Mémoire utilisée | Réponse | Réponse et complément | Bonnes réponses (sur 49) | dont ignorance avouée (sur 14) | Champs lus correctement (sur 194) |
+|---|---|---|---|---|---|---|---|
+| Minimal, Qwen 3.5 | 0,8 milliard | 1,3 Go | 14 s | pas de complément | 33 | 6 | 179 |
+| Léger, Qwen 3.5 | 2 milliards | 1,8 Go | 14 s | 16 s | 38 | 10 | 182 |
+| Équilibré, Ministral 3 | 3 milliards | 2,8 Go | 33 s | 39 s | 44 | 13 | 184 |
+| Rapide, Gemma 4 E2B | 4,6 milliards | 3,7 Go | 10 s | 10 s | 41 | 12 | 186 |
 
-Tous sont sous licence Apache 2.0. Durées mesurées sur 4 cœurs lents d'un PC récent, dont 3 utilisés, sans carte graphique, chargement compris. Les 49 questions portent sur des documents fictifs : 35 dont la réponse est dans les documents ou dans une note, et 14 sans réponse, où le modèle doit avouer qu'il ne sait pas. Les réponses à ces 14 questions ont été relues à la main. Un écart de deux ou trois points n'est pas significatif : dans ce cas, le plus rapide est conseillé. Les champs sont lus sur 27 documents d'exemple, sans l'aide des règles de Tiroir.
+Tous sont sous licence Apache 2.0. Durées mesurées sur 4 cœurs lents d'un PC récent, dont 3 utilisés, sans carte graphique, chargement compris. Les 49 questions portent sur des documents fictifs : 35 dont la réponse est dans les documents ou dans une note, et 14 sans réponse, où le modèle doit avouer qu'il ne sait pas. Les autres fois, il a répondu quand même. Chaque note est la moyenne de trois passages, jugés automatiquement ; d'un passage à l'autre, elle varie de un ou deux points. Un écart de trois points ou moins entre deux modèles n'est pas significatif : dans ce cas, le plus rapide est conseillé. Le modèle minimal se trompe trop pour développer : ses réponses restent courtes. Les champs sont lus sur 27 documents d'exemple, sans l'aide des règles de Tiroir.
+
+Pour nommer la catégorie de 10 documents sans titre clair, avec `scripts/evaluer_categories.py` : Ministral 3 3B en trouve 10, Qwen3.5 2B en trouve 8. Qwen3.5 0.8B se trompe trop : avec lui, Tiroir ne crée pas de catégorie et demande de vérifier. La consigne donnée à l'IA a été réglée sur ces mêmes 10 documents fictifs : sur de vrais documents, le résultat sera sans doute moins bon.
 
 Pour les refaire : `scripts/evaluer_ia.py`. Tiroir déduit la durée sur un autre ordinateur d'un court calcul d'essai. C'est une estimation : elle n'a pas encore été comparée à des mesures sur d'autres ordinateurs.
 
@@ -72,11 +126,35 @@ Autres sources possibles :
 
 Sans choix de l'utilisateur, Tiroir se connecte au plus capable des modèles présents que l'ordinateur fait tourner sans peine.
 
+## Transférer les réglages
+
+Réglages > Cet ordinateur > « Enregistrer dans un fichier » crée un fichier `.json`, à charger sur un autre ordinateur, y compris au premier lancement.
+
+| Dans le fichier | Pas dans le fichier |
+|---|---|
+| Nom des fichiers et rangement, règles, catégories créées, filtres d'e-mails, noms de l'utilisateur, fréquence, alertes, réponses de l'assistant, affichage | Documents, conversations, dossiers d'entrée et de sortie, modèle d'IA, messagerie connectée |
+
+Avant de charger, Tiroir montre ce que contient le fichier et chaque partie peut être décochée. Règles, catégories, noms et filtres s'ajoutent à ceux qui existent ; le reste est remplacé. Le contenu est contrôlé comme une saisie : un fichier abîmé ou piégé est refusé en entier (`tiroir/partage.py`).
+
 ## Assistant
 
 Tout texte lu est découpé en passages, gardés dans la base de l'utilisateur avec leur page et leur place exacte. Une question est comparée aux passages par ses mots et par son sens. Sans modèle d'IA, l'assistant montre les passages trouvés ; avec, il rédige une réponse à partir de ces seuls passages.
 
-Les totaux, les dates de réception et les emplacements sont toujours calculés à partir de la base, jamais par l'IA. Chaque réponse indique le fichier, la page, le jour et l'heure de réception.
+Les comptes, les totaux, les retards, les dates de réception et les emplacements sont toujours calculés à partir de la base, jamais par l'IA (`tiroir/recit.py`). Chaque réponse indique le fichier, la page, le jour et l'heure de réception, et un bouton ouvre la liste de tous les documents comptés.
+
+| Demande | Réponse |
+|---|---|
+| « Combien de factures ai-je ? » | Tiroir compte et détaille ; l'IA dit ensuite de quoi parlent ces documents |
+| « Lesquelles sont en retard ? », « Et en décembre ? », « Résume la deuxième » | Reprend la réponse précédente |
+| « Que dois-je payer en premier ? », « Mes dépenses par mois », « Fais-moi le point » | Calculée par Tiroir, sans IA |
+| « Résume-moi les courriers de la mairie » | Résumés déjà écrits, ou lecture du document par l'IA |
+| « Que dit mon bail sur le préavis ? » | L'IA lit les passages trouvés, répond et cite le fichier |
+
+**Résumés.** Après la lecture, l'IA locale écrit deux ou trois phrases sur chaque document (`tiroir/resumes.py`), une seule fois. Le résumé rejoint les passages : une question peut retrouver le document par lui. Les nouveaux documents sont résumés à leur arrivée ; les anciens, ou un arrivage de plus de 20 documents, quand l'ordinateur ne sert pas depuis trois minutes et qu'il est branché. Une question posée à l'assistant passe toujours avant.
+
+**Noms des fichiers.** Le nom d'origine et le nouveau sont gardés avec les passages. L'assistant cite le nouveau, et répond aussi à « Comment s'appelle maintenant scan_0042.pdf ? » ou « Quel était l'ancien nom de… ? ».
+
+**Garde-fous.** Un petit modèle se trompe parfois de chiffre. Une phrase de résumé dont un nombre ou une date n'est pas dans le document est retirée. À côté d'un compte exact, l'IA n'a le droit de parler que du contenu : ses phrases sur les montants, les paiements ou les retards ne sont pas affichées. Dans une réponse libre, un montant ou une date absents des documents sont signalés.
 
 Les conversations sont gardées elles aussi, avec leur titre, leur sujet, leur date et leur heure. Elles servent aux réponses suivantes :
 
@@ -123,6 +201,7 @@ Avec Python 3.14 et Node.js : lancer `Installer-dev.cmd`, puis `Tiroir.cmd` pour
 .venv\Scripts\python -m pytest tests               # le parcours complet utilise Edge
 .venv\Scripts\python scripts\evaluer.py            # qualité de lecture
 .venv\Scripts\python scripts\evaluer_recherche.py  # qualité de l'assistant
+.venv\Scripts\python scripts\evaluer_categories.py MODELE.gguf  # choix de la catégorie
 .venv\Scripts\python scripts\evaluer.py exemples\pieges --ia ollama:MODELE
 .venv\Scripts\python scripts\evaluer_ia.py qualite MODELE.gguf   # comparer des modèles d'IA
 
@@ -172,7 +251,10 @@ Fabriquer l'installateur sur son ordinateur : `powershell -ExecutionPolicy Bypas
 
 ## Limites connues
 
-- Pas de connexion à une boîte mail : on dépose les pièces jointes ou les e-mails enregistrés en `.eml`. Le format `.msg` d'Outlook n'est pas lu.
+- Le nouvel Outlook et les messageries consultées dans un navigateur ne sont pas lus : on dépose l'e-mail enregistré.
+- La lecture d'Outlook et de Thunderbird a été essayée sur des boîtes fictives, pas encore sur une vraie boîte.
+- L'aperçu des fichiers de bureau est simplifié : il montre le texte et les tableaux, pas la mise en page.
+- Les fichiers protégés par un mot de passe ne sont pas lus.
 - Un seul utilisateur par installation.
 - La recherche par le sens peut manquer un passage dont les mots sont très éloignés de la question, et montrer des passages sans rapport quand la réponse n'existe pas.
 - La date du fichier est celle que donne Windows : une copie ou un téléchargement peut l'avoir changée.

@@ -1,4 +1,4 @@
-import type { Statut, Suivi, TypeDoc } from './types'
+import type { Categorie, Couple, Doc, Reglages, Statut, Suivi, TypeDoc } from './types'
 
 const EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const EUROS_RONDS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
@@ -42,6 +42,8 @@ export function joursAvant(iso: string, maintenant = new Date()): number {
 
 export function echeance(iso: string, maintenant = new Date()): string {
   const n = joursAvant(iso, maintenant)
+  if (n <= -365) return n > -730 ? 'En retard d’un an' : `En retard de ${Math.floor(-n / 365)} ans`
+  if (n < -60) return `En retard de ${Math.floor(-n / 30.4)} mois`
   if (n < -1) return `En retard de ${-n} jours`
   if (n === -1) return 'En retard d’un jour'
   if (n === 0) return 'Aujourd’hui'
@@ -77,10 +79,53 @@ export const pluriel = (n: number, un: string, plusieurs = `${un}s`) => `${n.toL
 
 export const nomFichier = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin
 
-export const TYPES: Record<TypeDoc, string> = { facture: 'Facture', avoir: 'Avoir', devis: 'Devis', courrier: 'Courrier', autre: 'Autre' }
-export const TYPES_PLURIEL: Record<TypeDoc, string> = { facture: 'Factures', avoir: 'Avoirs', devis: 'Devis', courrier: 'Courriers', autre: 'Autres' }
+export const couples = (r: Reglages): Couple[] => [{ entree: r.entree, sortie: r.sortie }, ...r.autres]
+/** Dossiers d'entrée, ou de sortie : plusieurs entrées peuvent partager la même sortie. */
+export const dossiersDe = (r: Reglages, lieu: keyof Couple) => [...new Set(couples(r).map((c) => c[lieu]))]
+/** Nom court de chaque dossier. Deux noms pareils sont précédés de ce qui les distingue : « Paul › Scans ». */
+export function nomsDossiers(chemins: string[]): string[] {
+  const morceaux = chemins.map((c) => c.split(/[\\/]/).filter(Boolean))
+  const court = (m: string[], n: number) => m.slice(-n).join(' › ')
+  return morceaux.map((m) => {
+    let n = 1
+    while (n < m.length && morceaux.some((x) => x !== m && court(x, n).toLowerCase() === court(m, n).toLowerCase())) n++
+    return court(m, n)
+  })
+}
+
+/** Nom de fichier à montrer, selon le choix de l'utilisateur. Un document pas encore rangé n'a que son nom d'origine. */
+let noms: Reglages['noms'] = 'tiroir'
+export const retenirNoms = (n: Reglages['noms']) => void (noms = n)
+type Nomme = Pick<Doc, 'origine' | 'sortie'>
+export const nomDoc = (d: Nomme) => (noms === 'origine' || !d.sortie ? d.origine : nomFichier(d.sortie))
+/** L'autre nom, s'il est différent. */
+export function autreNom(d: Nomme): string {
+  const autre = d.sortie ? (noms === 'origine' ? nomFichier(d.sortie) : d.origine) : ''
+  return autre === nomDoc(d) ? '' : autre
+}
+/** « sous le nom scan_0042.pdf » ou « renommé 2026-12-14_Facture… ». */
+export const autreNomDit = (d: Nomme) => autreNom(d) && `${noms === 'origine' ? 'renommé' : 'sous le nom'} ${autreNom(d)}`
+
+/** Catégories du moment, dans l'ordre des onglets. Mises à jour à chaque lecture de l'état du service. */
+let categories: Categorie[] = []
+export const retenirCategories = (c: Categorie[]) => void (categories = c)
+export const nomType = (t: TypeDoc | null) => categories.find((c) => c.cle === (t ?? 'autre'))?.nom ?? 'Autre'
+export const nomsType = (t: TypeDoc | null) => categories.find((c) => c.cle === (t ?? 'autre'))?.pluriel ?? 'Autres'
+
+/** Formats proposés dans la fenêtre « Choisir des fichiers ». */
+export const FORMATS = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.docx,.docm,.dotx,.doc,.odt,.ott,.rtf,.txt,.md,.log,.html,.htm,.xlsx,.xlsm,.ods,.csv,.tsv,.pptx,.ppsx,.odp,.eml,.msg'
+
 export const SUIVIS: Record<Suivi, string> = { a_payer: 'À payer', payee: 'Payée', en_attente: 'En attente', accepte: 'Accepté', refuse: 'Refusé' }
 export const STATUTS: Record<Statut, string> = {
   attente: 'En file d’attente', lecture: 'Lecture', attente_ia: 'Attend l’IA', ia: 'Lecture par l’IA',
   verifier: 'À vérifier', classe: 'Rangé', doublon: 'En double', erreur: 'Illisible', ignore: 'Mis de côté',
+}
+
+export const sansAccent = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Ce qu'une analyse a donné, en une phrase. */
+export function bilan(trouves: number, ranges: number, verifier: number): string {
+  if (!trouves) return 'Rien de nouveau.'
+  const suite = [ranges > 0 && `${pluriel(ranges, 'rangé')}`, verifier > 0 && `${verifier} à vérifier`].filter(Boolean).join(', ')
+  return `${pluriel(trouves, 'nouveau document', 'nouveaux documents')}${suite ? ` : ${suite}` : ''}.`
 }

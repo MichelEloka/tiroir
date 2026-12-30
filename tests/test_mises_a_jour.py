@@ -38,6 +38,17 @@ def test_premiere_version_vers_la_version_actuelle(ancienne, tmp_path):
     b.fermer(), neuve.fermer()
 
 
+def test_les_documents_deja_ranges_connaissent_leurs_dossiers(ancienne):
+    c = sqlite3.connect(ancienne)
+    c.execute("INSERT INTO reglages VALUES('entree',?)", (json.dumps("C:\\Scans\\"),))
+    for n, (chemin, source) in enumerate((("c:\\scans\\2026\\a.pdf", "dossier"), ("C:\\Scans perso\\b.pdf", "dossier"), ("C:\\Scans\\c.pdf", "depot"))):
+        c.execute("INSERT INTO documents(empreinte,origine,chemin,source,recu) VALUES(?,'x',?,?,'2026-12-01')", (str(n), chemin, source))
+    c.commit(), c.close()
+    b = Base(ancienne)
+    assert [(d["dossier"], d["racine"]) for d in b.lire("SELECT dossier, racine FROM documents ORDER BY id")] == [(None, None), ("C:\\Scans\\", "C:/Classés"), (None, None), (None, None)]
+    b.fermer()
+
+
 def test_conversion_avec_sauvegarde(ancienne, monkeypatch):
     Base(ancienne).fermer()
     monkeypatch.setattr(base, "EVOLUTIONS", [*base.EVOLUTIONS, "ALTER TABLE documents ADD COLUMN note TEXT; UPDATE documents SET note='ok'"])
