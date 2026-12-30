@@ -13,6 +13,7 @@ from . import noms_ia, systeme
 
 Go = 1 << 30
 REFERENCE = 0.166  # secondes : durée de vecteurs.etalonner sur le PC de référence (4 cœurs lents d'un Core Ultra, 3 utilisés, sans carte graphique)
+PETIT = 7 * Go  # un PC vendu avec moins de 8 Go : Windows montre toujours un peu moins que la mémoire vendue
 RESERVE, CONFORT = 2.5 * Go, 4.5 * Go  # ce que Windows et Tiroir occupent, puis avec un navigateur et un traitement de texte
 LENT, TROP_LENT = 40, 150  # secondes d'attente pour une réponse
 ECART = 3  # bonnes réponses : en dessous, la différence entre deux modèles n'est pas significative et le plus rapide est conseillé
@@ -101,6 +102,10 @@ def conseiller(pc: dict, presents: set[str] = frozenset()) -> list[dict]:
         meilleur = max(m["justes"] for m in bons)
         proches = [m for m in bons if m["justes"] >= meilleur - ECART]
         min(proches, key=lambda m: PAR_ID[m["id"]]["secondes"])["etat"] = "conseille"
+    elif pc["totale"] < PETIT:  # aucun n'y est à l'aise : le plus petit, en gardant son avertissement
+        m = min(res, key=lambda m: m["memoire"])
+        if m["etat"] == "prudence" and PAR_ID[m["id"]]["secondes"] <= LENT * pc["rythme"]:
+            m["etat"], m["raison"] = "conseille", "Choisi pour sa petite taille. Il se trompe parfois : vérifiez toujours le document montré."
     return res
 
 

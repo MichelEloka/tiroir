@@ -165,7 +165,7 @@ class MiseAJour(Reception):
         except urllib.error.HTTPError as e:
             e.close()
             if not auto:
-                raise Refuse("GitHub, qui publie les mises à jour, ne répond pas pour l'instant. Réessayez plus tard.") from None
+                raise Refuse("Le site des mises à jour ne répond pas pour l'instant. Réessayez plus tard.") from None
         except (OSError, ValueError, http.client.HTTPException):
             if not auto:
                 raise Refuse("Impossible de chercher une mise à jour. Vérifiez la connexion à Internet, puis réessayez.") from None
@@ -187,7 +187,7 @@ class MiseAJour(Reception):
         if self.phase or not self.versions:
             return
         if not installee():
-            self._rater("Cette copie de Tiroir n'a pas été posée par son installateur : téléchargez la nouvelle version sur sa page GitHub.")
+            self._rater("Cette copie de Tiroir n'a pas été posée par son installateur : ouvrez le nouveau fichier d'installation.")
             return
         self.phase, self.fait, self.erreur, self.stop = "telechargement", 0, "", threading.Event()
         threading.Thread(target=self._travail, args=(self.versions[0], self.stop), name="mise à jour", daemon=True).start()

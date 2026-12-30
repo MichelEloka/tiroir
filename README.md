@@ -20,10 +20,10 @@ Le modèle choisi est téléchargé une seule fois, à la première ouverture de
 |---|---|---|
 | Windows | 10 ou 11, 64 bits | 10 ou 11, 64 bits |
 | Processeur | 2 cœurs, avec SSE4.2 (Intel depuis 2009 environ, AMD depuis 2011 environ) | 4 cœurs |
-| Mémoire | 4 Go | 8 Go |
+| Mémoire | 4 Go | 4 Go avec le modèle « Minimal », 8 Go pour les autres |
 | Disque | 1 Go, plus les copies rangées | 4 Go, plus les copies rangées |
 
-Aucune carte graphique n'est nécessaire. Mesure sans IA, sur un PC récent limité à 2 cœurs : 3,6 s pour un scan, 0,5 s pour un PDF, 650 Mo de mémoire au plus fort, fenêtre comprise.
+Aucune carte graphique n'est nécessaire : le moteur d'IA livré utilise seulement le processeur. Mesure sans IA, sur un PC récent limité à 2 cœurs : 3,6 s pour un scan, 0,5 s pour un PDF, 650 Mo de mémoire au plus fort, fenêtre comprise.
 
 Le fichier n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Dans ce cas, choisir « Informations complémentaires », puis « Exécuter quand même ».
 
@@ -129,6 +129,8 @@ Modèles proposés à l'installation, puis dans Réglages > IA locale :
 | Rapide, Gemma 4 E2B | 4,6 milliards | 3,7 Go | 10 s | 10 s | 41 | 12 | 186 |
 
 Tous sont sous licence Apache 2.0. Durées mesurées sur 4 cœurs lents d'un PC récent, dont 3 utilisés, sans carte graphique, chargement compris. Les 49 questions portent sur des documents fictifs : 35 dont la réponse est dans les documents ou dans une note, et 14 sans réponse, où le modèle doit avouer qu'il ne sait pas. Les autres fois, il a répondu quand même. Chaque note est la moyenne de trois passages, jugés automatiquement ; d'un passage à l'autre, elle varie de un ou deux points. Un écart de trois points ou moins entre deux modèles n'est pas significatif : dans ce cas, le plus rapide est conseillé. Le modèle minimal se trompe trop pour développer : ses réponses restent courtes. Les champs sont lus sur 27 documents d'exemple, sans l'aide des règles de Tiroir.
+
+Sous 8 Go de mémoire, Tiroir conseille « Minimal » : c'est le seul qui y soit à l'aise. Essai sur une machine Windows bloquée à 4 Go et deux cœurs : 7 documents lus en 9 s, première réponse en 20 s, la suivante en 10 s, et au moins 0,9 Go resté libre. Avec 0,6 Go pris par d'autres logiciels, les durées sont les mêmes. Un vieux processeur sera plus lent ; s'il l'est trop, Tiroir conseille de se passer d'IA.
 
 Pour nommer la catégorie de 10 documents sans titre clair, avec `scripts/evaluer_categories.py` : Ministral 3 3B en trouve 10, Qwen3.5 2B en trouve 8. Qwen3.5 0.8B se trompe trop : avec lui, Tiroir ne crée pas de catégorie et demande de vérifier. La consigne donnée à l'IA a été réglée sur ces mêmes 10 documents fictifs : sur de vrais documents, le résultat sera sans doute moins bon.
 

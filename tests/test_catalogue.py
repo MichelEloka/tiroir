@@ -25,7 +25,9 @@ def avis(ordinateur, presents=frozenset()):
 
 
 @pytest.mark.parametrize("ordinateur, attendu", [  # minimal, léger, équilibré, rapide
-    (pc(4), "prudence impossible impossible impossible"),
+    (pc(4), "conseille impossible impossible impossible"),  # moins de 8 Go : le plus petit, faute de place pour les autres
+    (pc(4, 0.3), "prudence impossible impossible impossible"),  # trop lent en plus : mieux vaut s'en passer
+    (pc(6), "conseille prudence prudence impossible"),
     (pc(8, 0.15), "prudence prudence impossible prudence"),
     (pc(8, 0.5), "prudence conseille prudence prudence"),  # assez de mémoire pour le plus rapide, mais tout juste
     (pc(8), "prudence possible conseille prudence"),
@@ -41,7 +43,8 @@ def test_conseil_par_ordinateur(ordinateur, attendu):
 def test_un_seul_conseil_et_toujours_une_explication(go, rythme):
     res = conseiller(pc(go, rythme))
     assert sum(m["etat"] == "conseille" for m in res) <= 1
-    assert all(bool(m["raison"]) == (m["etat"] in ("prudence", "impossible")) for m in res)
+    faible = lambda m: m["etat"] == "conseille" and catalogue.PAR_ID[m["id"]]["defaut"]  # noqa: E731
+    assert all(bool(m["raison"]) == (m["etat"] in ("prudence", "impossible") or bool(faible(m))) for m in res)
     assert all(m["memoire"] < go * Go - 2 * Go for m in res if m["etat"] != "impossible")
 
 
@@ -49,7 +52,8 @@ def test_plus_de_memoire_ou_de_vitesse_ne_retire_jamais_un_modele():
     ordre = ["impossible", "prudence", "possible", "conseille"]
     for petit, grand in [(pc(4), pc(8)), (pc(8), pc(16)), (pc(16, 0.3), pc(16, 1)), (pc(16, disque=2), pc(16))]:
         a, b = avis(petit), avis(grand)
-        assert all(min(ordre.index(b[i]), 2) >= min(ordre.index(a[i]), 2) for i in a)
+        assert all((b[i] != "impossible") >= (a[i] != "impossible") for i in a)
+        assert all(min(ordre.index(b[i]), 2) >= min(ordre.index(a[i]), 2) for i in a if not catalogue.PAR_ID[i]["defaut"])  # le plus faible n'est conseillé que faute de mieux
 
 
 def test_sans_place_sur_le_disque_seul_un_modele_deja_present_reste_possible():
@@ -58,8 +62,10 @@ def test_sans_place_sur_le_disque_seul_un_modele_deja_present_reste_possible():
     assert avis(pc(16, disque=0.5), {un["fichier"]})[un["id"]] != "impossible"
 
 
-def test_un_modele_faible_n_est_jamais_conseille():
-    for go in (4, 8, 16, 32):
+def test_un_modele_faible_n_est_conseille_que_sous_8_go_et_avec_un_avertissement():
+    petit = conseiller(pc(4, 3))[0]
+    assert petit["etat"] == "conseille" and "vérifiez" in petit["raison"]
+    for go in (8, 16, 32):
         for m in conseiller(pc(go, 3)):
             assert m["etat"] != "conseille" or not catalogue.PAR_ID[m["id"]]["defaut"]
 

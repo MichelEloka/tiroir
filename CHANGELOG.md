@@ -2,6 +2,11 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.8.1 — 30 décembre 2026
+
+- Sur un ordinateur de moins de 8 Go de mémoire, Tiroir conseille maintenant le plus petit modèle d'IA, « Minimal », au lieu de s'en passer. Il se trompe plus souvent que les autres : vérifiez toujours le document montré.
+- Le réglage de la carte graphique n'apparaît plus quand il ne sert à rien : l'IA livrée avec Tiroir utilise seulement le processeur.
+
 ## 0.8.0 — 30 décembre 2026
 
 - Au premier lancement, Tiroir propose de relier la messagerie de votre ordinateur, Outlook ou Thunderbird, et de choisir les e-mails à prendre. « facture, devis » est déjà écrit, et l'aide montre comment aller plus loin.
