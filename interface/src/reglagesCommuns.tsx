@@ -7,7 +7,7 @@ import { useSuite } from './suite'
 import { Heure, JourSemaine } from './Temps'
 import type { Frequence } from './types'
 
-export function ChoixDossier({ nom, aide, valeur, changer, nuage, lieu }: { nom: string; aide: string; valeur: string; changer: (v: string) => void; nuage?: string; /** Dossier déjà choisi : son nom l'ouvre. */ lieu?: 'entree' | 'sortie' }) {
+export function ChoixDossier({ nom, aide, valeur, changer, nuage, ouvrir, direct }: { nom: string; aide?: string; valeur: string; changer: (v: string) => void; nuage?: string; /** Dossier déjà choisi : son nom l'ouvre. */ ouvrir?: () => Promise<unknown>; /** Chaque lettre compte tout de suite : rien n'est encore enregistré. */ direct?: boolean }) {
   const { tenter } = useTiroir()
   const [texte, setTexte] = useState(valeur)
   const [ouvert, setOuvert] = useState(false)
@@ -22,10 +22,10 @@ export function ChoixDossier({ nom, aide, valeur, changer, nuage, lieu }: { nom:
   }
   return (
     <div className="choix-dossier">
-      <strong>{lieu ? <LienDossier ouvrir={lieu}>{nom}</LienDossier> : nom}</strong>
+      <strong>{ouvrir ? <LienDossier ouvrir={ouvrir}>{nom}</LienDossier> : nom}</strong>
       <label>
-        <small>{aide}</small>
-        <input aria-label={nom} value={texte} spellCheck={false} onChange={(e) => setTexte(e.target.value)} onBlur={() => texte.trim() && texte !== valeur && changer(texte.trim())} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        {aide && <small>{aide}</small>}
+        <input aria-label={nom} value={texte} spellCheck={false} onChange={(e) => { setTexte(e.target.value); if (direct) changer(e.target.value) }} onBlur={() => texte.trim() && texte !== valeur && changer(texte.trim())} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       </label>
       <Bouton icone={FolderSearch} disabled={ouvert} onClick={parcourir}>{ouvert ? 'Fenêtre ouverte…' : 'Parcourir'}</Bouton>
       {nuage && <p className="bandeau"><CloudAlert size={18} aria-hidden />Ce dossier est synchronisé avec {nuage} : vos documents partiraient en ligne. Choisissez plutôt un dossier hors de {nuage}.</p>}

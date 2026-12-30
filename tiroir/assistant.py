@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import catalogue, recit, resumes, tableau
+from . import catalogue, dossiers, recit, resumes, tableau
 from .base import LEGERES, Base, maintenant, nom_actuel
 from .ia import Ia, IaIndisponible, abreger
 from .recit import NOMS_MOIS, euros, jolie_date, minuscule, moment
@@ -352,19 +352,20 @@ def recenser(base: Base, question: str, c: dict) -> dict | None:
     return {**c, "filtres": f, "reste": [], "mots": " ".join(c["reste"])} if mots and tableau.lister(base, f, 0)["total"] else None
 
 
-def provenance(d: dict, racine: str = "", mail: dict | None = None) -> str:
-    """D'où vient un document : écrit par le code à partir de la base, donc exact."""
+def provenance(d: dict, r: dict, mail: dict | None = None) -> str:
+    """D'où vient un document : écrit par le code à partir de la base, donc exact. `r` : les réglages."""
     nom = nom_actuel(d)
     res = [f"reçu le {moment(d['recu'])}{' par e-mail' if d['source'] == 'e-mail' else ''}"]
     if mail:
         res[0] += f" de {mail['nom'] or mail['adresse'] or 'un expéditeur inconnu'}" + (f", envoyé le {moment(mail['date'])}" if mail["date"] else "") + (f", objet « {mail['objet']} »" if mail["objet"] else "")
+    if d["dossier"] and len(dossiers.entrees(r)) > 1:
+        res.append(f"arrivé dans le dossier « {Path(d['dossier']).name or d['dossier']} »")
     if d["date_fichier"]:
         res.append(f"fichier créé le {moment(d['date_fichier'])}")
     if nom != d["origine"]:
         res.append(f"nom d'origine « {d['origine']} »")
     if d["sortie"]:
-        dossier = Path(d["sortie"]).parent
-        res.append("rangé dans " + (" › ".join(dossier.relative_to(racine).parts) or "le dossier de sortie" if racine and dossier.is_relative_to(racine) else str(dossier)))
+        res.append(f"rangé dans {dossiers.situer(Path(d['sortie']).parent, r)}")
     elif d["statut"] == "verifier":
         res.append("pas encore rangé, car à vérifier")
     elif d["statut"] == "doublon":
@@ -461,7 +462,7 @@ COMMENTAIRE = ROLE + (
 
 
 def _fiche(base: Base, d: dict) -> str:
-    return recit.decrire(base, d) + f"\nFichier {provenance(d, mail=courriel(base, d))}" + (f"\nRésumé : {d['resume']}" if d["resume"] else "")
+    return recit.decrire(base, d) + f"\nFichier {provenance(d, base.reglages(), courriel(base, d))}" + (f"\nRésumé : {d['resume']}" if d["resume"] else "")
 
 
 def _par_mots(base: Base, c: dict) -> tuple[list[dict], bool]:
@@ -528,8 +529,8 @@ def repondre_par_source(base: Base, passages, question: str, c: dict, cites: lis
         docs = tableau.lister(base, c["filtres"], 1 if un_seul else 6)["documents"]
     if not docs:
         return "Je n'ai rien trouvé à ce sujet dans vos documents. Essayez avec un nom de fichier, un expéditeur ou un mois.", []
-    racine = base.reglages()["sortie"]
-    lignes = [les_deux_noms(d) if c["but"] == "nom" else provenance(d, racine, courriel(base, d)) for d in docs]
+    r = base.reglages()
+    lignes = [les_deux_noms(d) if c["but"] == "nom" else provenance(d, r, courriel(base, d)) for d in docs]
     debut = "" if sur else "Je n'ai rien trouvé de sûr. Voici ce qui s'en rapproche le plus.\n"
     return debut + (lignes[0] if len(lignes) == 1 else "\n".join(f"- {x}" for x in lignes)), docs
 

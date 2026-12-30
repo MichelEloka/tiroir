@@ -16,7 +16,7 @@ export interface Contexte {
   tenter: (action: () => Promise<unknown>, reussite?: string) => Promise<boolean>
   importer: (fichiers: File[], source?: 'depot' | 'assistant') => Promise<number[]>
   /** Cherche des documents tout de suite, sans attendre le prochain passage. */
-  analyser: (source?: Source) => Promise<void>
+  analyser: (source?: Source, chemin?: string) => Promise<void>
   enAnalyse: boolean
 }
 const Ctx = createContext<Contexte | null>(null)

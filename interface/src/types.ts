@@ -36,6 +36,8 @@ export interface Doc extends Champs {
   date_fichier: string | null
   /** Écrit par l'IA locale. « null » : pas encore fait ; vide : rien de sûr à en dire. */
   resume: string | null
+  /** Dossier d'entrée où il est arrivé. */
+  dossier: string | null
 }
 
 /** Passage retrouvé dans un document, avec sa place exacte dans la page. */
@@ -88,10 +90,13 @@ export interface ReglagesMessagerie {
 export interface EtatMessagerie { en_cours: boolean; message: string; recus: number; dernier: string | null | undefined }
 export interface Messagerie { clients: { id: string; nom: string; utilisable: boolean; ouvert: boolean }[]; reglages: ReglagesMessagerie; etat: EtatMessagerie }
 
+export interface Couple { entree: string; sortie: string }
 export interface Reglages {
   pret: boolean
   entree: string
   sortie: string
+  /** Autres dossiers d'entrée, chacun avec sa sortie. */
+  autres: Couple[]
   frequence: Frequence
   modele: Modele
   mes_noms: string[]
@@ -129,8 +134,9 @@ export interface Etat {
   message: string
   memoire: { totale: number; libre: number; service: number; lecture: number; ia: number }
   coeurs: { utilises: number; conseilles: number; total: number }
-  nuage: { entree: string; sortie: string }
-  proposes: { entree: string; sortie: string }
+  /** Nom du service en ligne qui synchronise chaque dossier, vide s'il n'y en a pas. */
+  nuage: Couple & { autres: Couple[] }
+  proposes: Couple
   echeances: Doc[]
   categories: Categorie[]
   messagerie: EtatMessagerie

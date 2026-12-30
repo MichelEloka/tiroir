@@ -57,6 +57,7 @@ export function Bienvenue() {
             <h1>Où arrivent vos documents ?</h1>
             <p>Tiroir y prendra vos scans, PDF et e-mails enregistrés. Tout se passe sur cet ordinateur : rien n’est envoyé en ligne.</p>
             <ChoixDossier nom="Dossier d’entrée" aide="Par exemple, le dossier où votre scanner enregistre." valeur={entree} changer={setEntree} nuage={nuage.entree} />
+            <p className="discret">Ils arrivent à plusieurs endroits ? Vous ajouterez les autres dossiers ensuite, dans les réglages, chacun avec son dossier de sortie.</p>
             <div className="rangee deja-regle">
               <span className="discret">Un collègue vous a donné ses réglages ?</span>
               <ChargerReglages genre="discret" fini={(e) => { setFrequence(e.reglages.frequence); setModele(e.reglages.modele) }} />

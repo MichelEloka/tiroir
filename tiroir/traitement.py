@@ -9,11 +9,12 @@ import re
 import shutil
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 from itertools import islice
 from pathlib import Path
 
-from . import catalogue, courriels, facturx, ia as mod_ia, nommage, recit, regles, regles_nom, resumes, systeme, textes
+from . import catalogue, courriels, dossiers, facturx, ia as mod_ia, nommage, recit, regles, regles_nom, resumes, systeme, textes
 from .base import Base, maintenant
 from .categories import CHIFFREES, PAR_FORMAT
 from .lecture import Lecteur
@@ -169,32 +170,43 @@ class Tiroir:
         return Path(nom).suffix.lower() in EXTENSIONS or regles_nom.pour_fichier(r["regles"], nom) is not None
 
     def _non_vus(self, r: dict, dus: list | None = None, dossier: Path | None = None):
-        """Fichiers du dossier d'entrée, ou de `dossier`, que Tiroir n'a pas encore pris en compte. `dus` : seulement ceux de ce passage."""
-        sortie = Path(r["sortie"]).resolve()
-        for f in (dossier or Path(r["entree"])).rglob("*"):
+        """Fichiers des dossiers d'entrée, ou de `dossier`, que Tiroir n'a pas encore pris en compte. `dus` : seulement ceux de ce passage.
+        Chacun vient avec le dossier d'entrée où il se trouve."""
+        for racine in [dossier] if dossier else dossiers.entrees(r):
+            try:
+                yield from self._non_vus_dans(racine, r, dus, partout=dossier is not None)
+            except OSError:  # disque débranché, réseau coupé : les autres dossiers sont lus quand même
+                continue
+
+    def _non_vus_dans(self, racine: Path, r: dict, dus: list | None, partout: bool):
+        sorties = [s.resolve() for s in dossiers.sorties(r)]
+        for f in racine.rglob("*"):
             try:
                 if f.name.startswith(("~$", ".")) or not self.recevable(f.name, r) or not f.is_file():
+                    continue
+                entree = dossiers.arrivee(f, r)
+                if not partout and entree != racine:  # un dossier d'entrée dans un autre : pris une seule fois
                     continue
                 if dus is not None:
                     regle = regles_nom.pour_fichier(r["regles"], f.name)
                     if (regle["id"] if regle and regle["frequence"] else "dossier") not in dus:
                         continue
-                if f.resolve().is_relative_to(sortie):
+                if any(f.resolve().is_relative_to(s) for s in sorties):
                     continue
                 s = f.stat()
                 vu = self.base.un("SELECT taille, modifie FROM vus WHERE chemin=?", str(f))
                 if not vu or (vu["taille"], vu["modifie"]) != (s.st_size, s.st_mtime):
-                    yield f, s
+                    yield f, s, entree
             except OSError:
                 continue
 
     def nouveaux(self, maxi: int = 500, dossier: Path | None = None) -> int:
-        """Nombre de fichiers qui attendent dans le dossier d'entrée, ou dans `dossier`."""
+        """Nombre de fichiers qui attendent dans les dossiers d'entrée, ou dans `dossier`."""
+        return sum(self.nouveaux_par_dossier(maxi, dossier).values())
+
+    def nouveaux_par_dossier(self, maxi: int = 500, dossier: Path | None = None) -> Counter:
         r = self.base.reglages()
-        try:
-            return sum(1 for _ in islice(self._non_vus(r, dossier=dossier), maxi)) if r["pret"] else 0
-        except OSError:
-            return 0
+        return Counter(str(e) for _, _, e in islice(self._non_vus(r, dossier=dossier), maxi)) if r["pret"] else Counter()
 
     def analyser_dossier(self, dus: list | None = None) -> int:
         """`dus` : les passages arrivés à l'heure. Sans lui, tout est pris."""
@@ -202,7 +214,7 @@ class Tiroir:
             return self._analyser_dossier(dus)
 
     def analyser_ailleurs(self, dossier: Path) -> int:
-        """Un autre dossier, une seule fois et à la demande. Les fichiers y restent, comme dans le dossier d'entrée."""
+        """Un autre dossier, une seule fois et à la demande. Les fichiers y restent, comme dans un dossier d'entrée."""
         with self.recolte:
             nouveaux, _ = self._prendre(sorted(self._non_vus(self.base.reglages(), dossier=dossier), key=lambda x: x[0]))
         self.prevenir()
@@ -216,12 +228,12 @@ class Tiroir:
             self.base.regler(dernier_passage=quand)
         self.base.regler(passages={**r["passages"], **{str(x["id"]): quand for x in r["regles"] if dus is None or x["id"] in dus}})
         self.recalculer()
-        entree = Path(r["entree"])
-        try:
-            fichiers = sorted(self._non_vus(r, dus), key=lambda x: x[0])
-            self.message_dossier = "" if entree.is_dir() else "Le dossier d'entrée est introuvable."
-        except OSError:
-            fichiers, self.message_dossier = [], "Le dossier d'entrée est inaccessible."
+        fichiers = sorted(self._non_vus(r, dus), key=lambda x: x[0])
+        perdus = [e for e in dossiers.entrees(r) if not e.is_dir()]
+        self.message_dossier = (
+            "" if not perdus else "Le dossier d'entrée est introuvable." if not r["autres"]
+            else f"Le dossier d'entrée « {perdus[0].name} » est introuvable." if len(perdus) == 1
+            else f"{len(perdus)} dossiers d'entrée sont introuvables : {', '.join(f'« {e.name} »' for e in perdus[:3])}{'…' if len(perdus) > 3 else '.'}")
         nouveaux, encore = self._prendre(fichiers)
         if encore:
             threading.Timer(4, self.analyser_maintenant).start()
@@ -231,27 +243,27 @@ class Tiroir:
     def _prendre(self, fichiers: list) -> tuple[int, bool]:
         """Met ces fichiers en file d'attente. Renvoie leur nombre, et s'il en reste en cours d'écriture."""
         nouveaux, encore = 0, False
-        for f, s in fichiers:
+        for f, s, entree in fichiers:
             try:
                 if time.time() - s.st_mtime < 3 or not s.st_size:  # le scanner est peut-être en train d'écrire
                     encore = True
                     continue
-                self.recevoir(f, "dossier")
+                self.recevoir(f, "dossier", dossier=entree and str(entree))
                 self.base.ecrire("INSERT OR REPLACE INTO vus VALUES(?,?,?)", str(f), s.st_size, s.st_mtime)
                 nouveaux += 1
             except OSError:
                 continue
         return nouveaux, encore
 
-    def recevoir(self, chemin: Path, source: str, nom: str | None = None, courriel: int | None = None, entier: bool = False) -> list[int]:
-        """Met un fichier en file d'attente. Un e-mail est remplacé par ses pièces jointes ; `entier` : gardé tel quel."""
+    def recevoir(self, chemin: Path, source: str, nom: str | None = None, courriel: int | None = None, entier: bool = False, dossier: str | None = None) -> list[int]:
+        """Met un fichier en file d'attente. Un e-mail est remplacé par ses pièces jointes ; `entier` : gardé tel quel. `dossier` : celui d'entrée."""
         nom = nom or chemin.name
         if chemin.suffix.lower() in courriels.EXTENSIONS and not entier:
-            return self.recevoir_courriel(chemin, nom, source)
+            return self.recevoir_courriel(chemin, nom, source, dossier=dossier)
         e = empreinte(chemin)
         jumeau = self.base.un("SELECT id FROM documents WHERE empreinte=? AND statut NOT IN ('doublon','ignore') ORDER BY id LIMIT 1", e)
         ident = self.base.ajouter(
-            empreinte=e, origine=nom, chemin=str(chemin), source=source, courriel=courriel,
+            empreinte=e, origine=nom, chemin=str(chemin), source=source, courriel=courriel, dossier=dossier,
             statut="doublon" if jumeau else "attente", doublon_de=jumeau["id"] if jumeau else None,
             date_fichier=datetime.fromtimestamp(chemin.stat().st_mtime).isoformat(timespec="seconds"),
         )
@@ -275,12 +287,12 @@ class Tiroir:
             copie.unlink(missing_ok=True)
         return idents
 
-    def recevoir_courriel(self, chemin: Path, nom: str, source: str, texte: bool = False, niveau: int = 0, unique: str = "") -> list[int]:
+    def recevoir_courriel(self, chemin: Path, nom: str, source: str, texte: bool = False, niveau: int = 0, unique: str = "", dossier: str | None = None) -> list[int]:
         """Chaque pièce jointe devient un document. L'e-mail lui-même aussi, s'il n'en a pas ou si `texte` est demandé."""
         try:
             c = courriels.lire(chemin)
         except Exception:  # e-mail abîmé : il apparaît dans « À vérifier » plutôt que de disparaître
-            return self.recevoir(chemin, source, nom, entier=True)
+            return self.recevoir(chemin, source, nom, entier=True, dossier=dossier)
         r, idents, quand = self.base.reglages(), [], c.date.timestamp() if c.date else None
         ref = self._noter_courriel(c, unique or c.cle or empreinte(chemin))
         for titre, donnees in c.pieces:
@@ -290,13 +302,13 @@ class Tiroir:
                 continue
             piece = self.deposer(titre, donnees, quand)
             if genre in courriels.EXTENSIONS and niveau < 3:  # e-mail transféré en pièce jointe
-                idents += self.recevoir_courriel(piece, titre, "e-mail", texte, niveau + 1)
+                idents += self.recevoir_courriel(piece, titre, "e-mail", texte, niveau + 1, dossier=dossier)
             else:
-                idents += self.recevoir(piece, "e-mail", titre, ref, entier=True)
+                idents += self.recevoir(piece, "e-mail", titre, ref, entier=True, dossier=dossier)
         for i in idents:
             self.base.noter(i, f"Pièce jointe de l'e-mail « {c.objet or nom} », envoyé par {c.nom or c.adresse or 'un expéditeur inconnu'}"[:300])
         if texte or not idents:
-            idents += self.recevoir(chemin, source, nom, ref, entier=True)
+            idents += self.recevoir(chemin, source, nom, ref, entier=True, dossier=dossier)
         return idents
 
     def _noter_courriel(self, c: courriels.Courriel, cle: str) -> int:
@@ -542,7 +554,7 @@ class Tiroir:
     def ranger(self, ident: int, action: str) -> Path:
         with self.rangement:
             d, r = self.base.document(ident), self.base.reglages()
-            racine, ancien = Path(r["sortie"]), Path(d["sortie"]) if d["sortie"] else None
+            racine, ancien = dossiers.sortie_de(d, r), Path(d["sortie"]) if d["sortie"] else None
             nom, sous, regle = self.nommer(d, r)
             dossier = racine / sous
             if ancien and ancien.exists() and ancien.parent == dossier and re.fullmatch(re.escape(Path(nom).stem) + r"(?: \(\d+\))?", ancien.stem) and ancien.suffix == Path(nom).suffix:
@@ -552,11 +564,11 @@ class Tiroir:
                 cible = nommage.chemin_libre(dossier, nom)
                 if ancien and self._est_notre_copie(ancien, d["empreinte"]):
                     shutil.move(ancien, cible)
-                    self._retirer_dossiers_vides(ancien.parent, racine)
+                    self._retirer_dossiers_vides(ancien.parent, Path(d["racine"] or racine))
                 else:
                     shutil.copy2(d["chemin"], cible)
             suivi = d["suivi"] or suivi_initial(d)
-            self.base.changer(ident, statut="classe", sortie=str(cible), suivi=suivi, doutes="[]", traite=maintenant(), regle=regle and regle["id"], replacer=0)
+            self.base.changer(ident, statut="classe", sortie=str(cible), racine=str(racine), suivi=suivi, doutes="[]", traite=maintenant(), regle=regle and regle["id"], replacer=0)
             if action != "Déplacé" or cible != ancien:
                 self.base.noter(ident, f"{action} : {cible.name}" + (f" (règle « {regle['nom']} »)" if regle and regle["modele"] else ""))
         self.base.indexer(ident)
@@ -667,7 +679,7 @@ class Tiroir:
                 copie = Path(d["sortie"])
                 if self._est_notre_copie(copie, d["empreinte"]):
                     copie.unlink()
-                    self._retirer_dossiers_vides(copie.parent, Path(self.base.reglages()["sortie"]))
+                    self._retirer_dossiers_vides(copie.parent, Path(d["racine"]) if d["racine"] else dossiers.sortie_de(d, self.base.reglages()))
             self.base.changer(ident, statut="verifier", sortie=None, doutes=json.dumps([["", "Classement annulé"]], ensure_ascii=False))
             self.base.noter(ident, "Classement annulé")
         self.base.indexer(ident)

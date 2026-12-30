@@ -1,15 +1,15 @@
 import { Check, FolderInput, FolderOutput, ScanSearch, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { envoyer, useLecture } from '../api'
-import { Bouton, DessinTiroir, LienDossier, LigneDoc, Page, useSuivi } from '../composants'
+import { useLecture } from '../api'
+import { Bouton, DessinTiroir, LigneDoc, OuvrirDossier, Page, useSuivi } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { echeance, euros, FORMATS, joursAvant, passage, pluriel, STATUTS } from '../format'
+import { dossiersDe, echeance, euros, FORMATS, joursAvant, passage, pluriel, STATUTS } from '../format'
 import type { Doc } from '../types'
 
 const LIMITE = 8 // le service ne renvoie pas plus d'échéances : au-delà, le total serait faux
 
 export function Accueil() {
-  const { etat, version, importer, avertir, tenter, analyser, enAnalyse } = useTiroir()
+  const { etat, version, importer, avertir, analyser, enAnalyse } = useTiroir()
   const suivre = useSuivi()
   const { valeur: recents } = useLecture<{ documents: Doc[] }>('/api/documents?statut=classe&limite=6', version)
   // relu quand on revient sur la fenêtre : l'utilisateur vient peut-être de remplir le dossier
@@ -22,23 +22,23 @@ export function Accueil() {
   }, [])
   const champ = useRef<HTMLInputElement>(null)
   const { verifier, file, classe } = etat.compte
+  const plusieurs = etat.reglages.autres.length > 0
   const nouveaux = file ? 0 : (entree?.nouveaux ?? 0)
   const titre = verifier
     ? `${pluriel(verifier, 'document attend', 'documents attendent')} votre avis`
     : file
       ? `${pluriel(file, 'document', 'documents')} en cours de lecture`
       : nouveaux
-        ? `${pluriel(nouveaux, 'nouveau document', 'nouveaux documents')} dans le dossier d’entrée`
+        ? `${pluriel(nouveaux, 'nouveau document', 'nouveaux documents')} dans ${plusieurs ? 'vos dossiers' : 'le dossier'} d’entrée`
         : classe
           ? 'Tout est rangé'
           : 'Prêt à ranger vos documents'
   const { echeances } = etat
-  const dossier = (lieu: 'entree' | 'sortie') => tenter(() => envoyer('/api/ouvrir-dossier', { lieu }))
 
   return (
     <Page
       titre={titre}
-      sous={<>Prochain passage dans le <LienDossier ouvrir="entree">dossier d’entrée</LienDossier> : {passage(etat.prochain).toLowerCase()}.</>}
+      sous={<>Prochain passage dans {plusieurs ? 'les' : 'le'} <OuvrirDossier lieu="entree">{plusieurs ? 'dossiers' : 'dossier'} d’entrée</OuvrirDossier> : {passage(etat.prochain).toLowerCase()}.</>}
       actions={<>
         {nouveaux > 0 && <Bouton icone={ScanSearch} genre={verifier ? 'simple' : 'principal'} disabled={enAnalyse} onClick={() => void analyser('entree')}>{nouveaux > 1 ? `Analyser les ${nouveaux} nouveaux` : 'Analyser le nouveau'}</Bouton>}
         {verifier > 0 && <Bouton genre="principal" onClick={() => aller('/verifier')}>Vérifier</Bouton>}
@@ -107,8 +107,8 @@ export function Accueil() {
           )}
         </section>
         <div className="raccourcis deux-colonnes">
-          <Bouton icone={FolderInput} onClick={() => dossier('entree')}>Ouvrir le dossier d’entrée</Bouton>
-          <Bouton icone={FolderOutput} onClick={() => dossier('sortie')}>Ouvrir le dossier de sortie</Bouton>
+          <OuvrirDossier lieu="entree" bouton={FolderInput}>Ouvrir {plusieurs ? 'un' : 'le'} dossier d’entrée</OuvrirDossier>
+          <OuvrirDossier lieu="sortie" bouton={FolderOutput}>Ouvrir {dossiersDe(etat.reglages, 'sortie').length > 1 ? 'un' : 'le'} dossier de sortie</OuvrirDossier>
         </div>
       </div>
     </Page>

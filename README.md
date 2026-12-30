@@ -47,6 +47,22 @@ Aucun document, aucun réglage et aucune question ne quitte l'ordinateur. Tiroir
 
 Ces sites voient l'adresse IP de l'ordinateur, comme pour toute page web, et le nom « Tiroir ». Chaque fichier reçu est comparé à son empreinte SHA-256 avant d'être utilisé : celle que GitHub annonce pour une mise à jour, celle inscrite dans Tiroir pour un modèle.
 
+## Dossiers
+
+Tiroir regarde autant de dossiers d'entrée que voulu (100 au plus), chacun avec son dossier de sortie : Réglages > Dossiers et fréquence.
+
+| Situation | Ce que fait Tiroir |
+|---|---|
+| Plusieurs entrées vers la même sortie | Permis |
+| Un dossier d'entrée dans un autre | Ses fichiers sont pris une seule fois et suivent sa propre sortie |
+| Un dossier d'entrée dans un dossier de sortie | Refusé : Tiroir reprendrait ses propres copies |
+| E-mails et fichiers déposés dans Tiroir | Rangés dans la sortie du premier dossier |
+| Le même fichier dans deux dossiers d'entrée | Copié une seule fois, signalé comme doublon |
+| Dossier introuvable (disque débranché, réseau coupé) | Signalé, les autres sont lus quand même |
+| Dossier retiré de la liste | Rien n'est supprimé. Ses documents gardent leur sortie, même corrigés plus tard |
+
+La fréquence, le modèle de nom et les règles valent pour tous les dossiers.
+
 ## Documents lus
 
 | Genre | Formats |
@@ -116,7 +132,7 @@ Réglages > Cet ordinateur > « Enregistrer dans un fichier » crée un fichier 
 
 | Dans le fichier | Pas dans le fichier |
 |---|---|
-| Nom des fichiers et rangement, règles, catégories créées, filtres d'e-mails, noms de l'utilisateur, fréquence, alertes, réponses de l'assistant, affichage | Documents, conversations, chemins des dossiers, modèle d'IA, messagerie connectée |
+| Nom des fichiers et rangement, règles, catégories créées, filtres d'e-mails, noms de l'utilisateur, fréquence, alertes, réponses de l'assistant, affichage | Documents, conversations, dossiers d'entrée et de sortie, modèle d'IA, messagerie connectée |
 
 Avant de charger, Tiroir montre ce que contient le fichier et chaque partie peut être décochée. Règles, catégories, noms et filtres s'ajoutent à ceux qui existent ; le reste est remplacé. Le contenu est contrôlé comme une saisie : un fichier abîmé ou piégé est refusé en entier (`tiroir/partage.py`).
 

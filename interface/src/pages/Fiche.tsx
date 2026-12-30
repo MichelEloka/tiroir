@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, envoyer, useLecture } from '../api'
 import { Bouton, Choix, ChoixCategorie, LienDossier, Page, Pastille, titreDoc, Vide } from '../composants'
 import { aller, ouvrirFichier, useTiroir } from '../contexte'
-import { dateCourte, lireMontant, moment, nomFichier, nomType, pluriel, SUIVIS } from '../format'
+import { dateCourte, dossiersDe, lireMontant, moment, nomFichier, nomsDossiers, nomType, pluriel, SUIVIS } from '../format'
 import { ChampDate } from '../Temps'
-import type { Doc, DocComplet, NomChamp, Suivi, TypeDoc } from '../types'
+import type { Doc, DocComplet, NomChamp, Reglages, Suivi, TypeDoc } from '../types'
 import { Retirer } from './Documents'
 
 const ARGENT: NomChamp[] = ['total_ht', 'tva', 'total_ttc', 'net_a_payer']
@@ -17,11 +17,22 @@ const SUIVIS_DE: Partial<Record<TypeDoc, Suivi[]>> = { facture: ['a_payer', 'pay
 type Saisie = Record<NomChamp, string>
 const PROVENANCES: Record<Doc['source'], string> = { dossier: 'dans le dossier d’entrée', depot: 'déposé dans Tiroir', assistant: 'joint à une question', 'e-mail': 'par e-mail' }
 
-/** Un dossier choisi à la main n'est pas le dossier d'entrée : on dit lequel. */
-function provenance(d: DocComplet, entree: string): string {
+/** Un dossier choisi à la main n'est pas un dossier d'entrée : on dit lequel. */
+function provenance(d: DocComplet, r: Reglages): string {
+  if (d.source !== 'dossier') return PROVENANCES[d.source]
   const dossier = d.chemin.slice(0, d.chemin.search(/[\\/][^\\/]*$/))
-  return d.source === 'dossier' && !`${dossier}\\`.toLowerCase().startsWith(`${entree}\\`.toLowerCase()) ? `dans ${dossier}` : PROVENANCES[d.source]
+  const entrees = dossiersDe(r, 'entree')
+  const dedans = (e: string) => `${dossier}\\`.toLowerCase().startsWith(`${e}\\`.toLowerCase())
+  const n = d.dossier && entrees.includes(d.dossier) ? entrees.indexOf(d.dossier) : entrees.findIndex(dedans)
+  return n < 0 ? `dans ${dossier}` : entrees.length > 1 ? `dans le dossier « ${nomsDossiers(entrees)[n]} »` : PROVENANCES.dossier
 }
+/** « Factures › 2026 », précédé du dossier de sortie quand il y en a plusieurs. */
+function lieu(nom: Apercu, r: Reglages): string {
+  const sorties = dossiersDe(r, 'sortie')
+  const n = sorties.indexOf(nom.racine)
+  return [sorties.length > 1 && (nomsDossiers(sorties)[n] ?? nomFichier(nom.racine)), ...nom.dossier.split('\\')].filter(Boolean).join(' › ') || 'Dossier de sortie'
+}
+interface Apercu { nom: string; dossier: string; racine: string; regle: string | null }
 
 const enSaisie = (d: DocComplet): Saisie =>
   Object.fromEntries((Object.keys(NOMS) as NomChamp[]).map((c) => {
@@ -97,7 +108,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   const { valeur: d, relire } = useLecture<DocComplet>(`/api/documents/${id}`, version)
   const [saisie, setSaisie] = useState<Saisie | null>(null)
   const [vise, setVise] = useState<NomChamp | null>(null)
-  const [nom, setNom] = useState<{ nom: string; dossier: string; regle: string | null } | null>(null)
+  const [nom, setNom] = useState<Apercu | null>(null)
   const [retrait, setRetrait] = useState(false)
   const [envoi, setEnvoi] = useState(false)
   const depart = useMemo(() => (d ? enSaisie(d) : null), [d])
@@ -116,7 +127,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   useEffect(() => {
     if (!d || !corps) return
     const t = setTimeout(() => {
-      api<{ nom: string; dossier: string; regle: string | null }>('POST', '/api/apercu-nom', { champs: corps, document: d.id }).then(setNom, () => setNom(null))
+      api<Apercu>('POST', '/api/apercu-nom', { champs: corps, document: d.id }).then(setNom, () => setNom(null))
     }, 180)
     return () => clearTimeout(t)
   }, [corps, d])
@@ -185,8 +196,8 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
               <div className="futur-nom">
                 <span>{d.statut === 'classe' && !change ? 'Rangé sous' : 'Sera rangé sous'}</span>
                 {d.statut === 'classe' && !change && d.sortie
-                  ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`)}>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</LienDossier>
-                  : <small>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</small>}
+                  ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`)}>{lieu(nom, etat.reglages)}</LienDossier>
+                  : <small>{lieu(nom, etat.reglages)}</small>}
                 <strong>{d.statut === 'classe' && !change && d.sortie ? nomFichier(d.sortie) : nom.nom}</strong>
                 {nom.regle && <small>Selon votre règle « {nom.regle} »</small>}
               </div>
@@ -219,7 +230,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
             {d.sortie && <div><dt>Nom donné par Tiroir</dt><dd>{nomFichier(d.sortie)}</dd></div>}
             <div><dt>Nom d’origine</dt><dd>{d.origine}</dd></div>
             {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
-            <div><dt>Reçu le</dt><dd>{moment(d.recu)}, {d.source === 'dossier' ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`, { original: true })}>{provenance(d, etat.reglages.entree)}</LienDossier> : provenance(d, etat.reglages.entree)}</dd></div>
+            <div><dt>Reçu le</dt><dd>{moment(d.recu)}, {d.source === 'dossier' ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`, { original: true })}>{provenance(d, etat.reglages)}</LienDossier> : provenance(d, etat.reglages)}</dd></div>
             {d.mail && <div><dt>E-mail</dt><dd>« {d.mail.objet || 'Sans objet'} », de {d.mail.nom || d.mail.adresse || 'un expéditeur inconnu'}{d.mail.date && `, le ${moment(d.mail.date)}`}</dd></div>}
             {d.regle_nom && <div><dt>Règle appliquée</dt><dd><a href="#/reglages/regles">{d.regle_nom}</a></dd></div>}
           </dl>

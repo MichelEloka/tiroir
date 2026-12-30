@@ -10,7 +10,8 @@ Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). 
 - Il comprend « mes dépenses par mois », « ma facture la plus élevée », « que dois-je payer en premier ? », « quels courriers parlent de travaux ? ».
 - Avec l'IA locale, chaque document reçoit un court résumé, affiché sur sa fiche et au survol des documents cités par l'assistant, qui s'en sert aussi pour ses recherches. À arrêter si besoin dans Réglages > IA locale.
 - Plusieurs conversations restent ouvertes à la fois, une par onglet.
-- Nouveau bouton « Analyser maintenant » : votre dossier, votre messagerie ou un autre dossier, tout de suite.
+- Autant de dossiers d'entrée que vous voulez, chacun avec son dossier de sortie : Réglages > Dossiers et fréquence.
+- Nouveau bouton « Analyser maintenant » : vos dossiers, votre messagerie ou un autre dossier, tout de suite.
 - Quand les documents sont nombreux : pages, liste serrée, dossiers par expéditeur ou par mois, et recherche rapide avec Ctrl + K.
 - La liste montre les nouveaux noms ou les noms d'origine, au choix. L'assistant connaît les deux : « comment s'appelle maintenant scan_0042.pdf ? ».
 - Un clic sur le nom d'un dossier l'ouvre sur l'ordinateur.

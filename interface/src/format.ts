@@ -1,4 +1,4 @@
-import type { Categorie, Doc, Reglages, Statut, Suivi, TypeDoc } from './types'
+import type { Categorie, Couple, Doc, Reglages, Statut, Suivi, TypeDoc } from './types'
 
 const EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const EUROS_RONDS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
@@ -78,6 +78,20 @@ export function lireMontant(t: string): number | null {
 export const pluriel = (n: number, un: string, plusieurs = `${un}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? plusieurs : un}`
 
 export const nomFichier = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin
+
+export const couples = (r: Reglages): Couple[] => [{ entree: r.entree, sortie: r.sortie }, ...r.autres]
+/** Dossiers d'entrée, ou de sortie : plusieurs entrées peuvent partager la même sortie. */
+export const dossiersDe = (r: Reglages, lieu: keyof Couple) => [...new Set(couples(r).map((c) => c[lieu]))]
+/** Nom court de chaque dossier. Deux noms pareils sont précédés de ce qui les distingue : « Paul › Scans ». */
+export function nomsDossiers(chemins: string[]): string[] {
+  const morceaux = chemins.map((c) => c.split(/[\\/]/).filter(Boolean))
+  const court = (m: string[], n: number) => m.slice(-n).join(' › ')
+  return morceaux.map((m) => {
+    let n = 1
+    while (n < m.length && morceaux.some((x) => x !== m && court(x, n).toLowerCase() === court(m, n).toLowerCase())) n++
+    return court(m, n)
+  })
+}
 
 /** Nom de fichier à montrer, selon le choix de l'utilisateur. Un document pas encore rangé n'a que son nom d'origine. */
 let noms: Reglages['noms'] = 'tiroir'

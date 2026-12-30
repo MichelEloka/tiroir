@@ -35,7 +35,7 @@ def deux(t, poser):
 def test_tout_est_garde(deux):
     d = deux.base.un("SELECT * FROM documents WHERE origine='scan_0042.pdf'")
     assert (d["date_fichier"], d["recu"], d["source"]) == ("2026-12-28T16:32:00", "2026-12-28T20:00:07", "dossier")
-    p = provenance(d, deux.base.reglages()["sortie"])
+    p = provenance(d, deux.base.reglages())
     for x in ("reçu le 28 décembre 2026 à 20 h 00", "fichier créé le 28 décembre 2026 à 16 h 32", "« scan_0042.pdf »", "rangé dans "):
         assert x in p
 
@@ -125,7 +125,7 @@ def test_piece_jointe_d_un_courriel(t, tmp_path):
     d = t.base.document(i)
     assert datetime.fromisoformat(d["date_fichier"]).timestamp() == datetime.fromisoformat("2026-12-01T08:15:00+01:00").timestamp()
     note = t.base.un("SELECT action FROM journal WHERE document=?", i)["action"]
-    assert "Votre facture" in note and "contact@papeterie.example" in note and "par e-mail" in provenance(d)
+    assert "Votre facture" in note and "contact@papeterie.example" in note and "par e-mail" in provenance(d, t.base.reglages())
 
 
 def test_fichier_depose_dans_la_fenetre_garde_son_heure(t):

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, assistant, catalogue, messagerie, nommage, partage, regles, regles_nom, resumes, systeme, tableau, tableur
+from . import __version__, assistant, catalogue, dossiers, messagerie, nommage, partage, regles, regles_nom, resumes, systeme, tableau, tableur
 from .base import maintenant
 from .telechargement import Refuse
 from .traitement import Tiroir
@@ -90,7 +90,7 @@ class Actions:
             "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
             "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
             "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
-            "nuage": {"entree": nuage(r["entree"]), "sortie": nuage(r["sortie"])},
+            "nuage": {"entree": nuage(r["entree"]), "sortie": nuage(r["sortie"]), "autres": [{x: nuage(a[x]) for x in ("entree", "sortie")} for a in r["autres"]]},
             "proposes": {"entree": str(maison / "À classer"), "sortie": str(maison / "Classés")},
             "echeances": tableau.echeances(b, r["alerte_jours"]) if r["pret"] else [],
         }
@@ -350,7 +350,7 @@ class Actions:
         """Ce que la règle ferait, sans rien toucher : fichiers qui attendent et documents déjà rangés."""
         regle, r = {**self._regles([req.json().get("regle")])[0], "actif": True}, self.t.base.reglages()
         seule = {**r, "regles": [regle]}
-        attente = [f for f, _ in self.t._non_vus(seule) if regles_nom.sur_fichier(regle) and regles_nom.pour_fichier([regle], f.name)] if r["pret"] and Path(r["entree"]).is_dir() else []
+        attente = [f for f, *_ in self.t._non_vus(seule) if regles_nom.sur_fichier(regle) and regles_nom.pour_fichier([regle], f.name)] if r["pret"] else []
         ranges = [d for d in self.t.base.lire("SELECT * FROM documents WHERE statut='classe' ORDER BY id DESC LIMIT 5000") if regles_nom.convient(regle, d)]
         exemples = []
         for d in ranges[:3]:
@@ -419,7 +419,8 @@ class Actions:
         return tableau.tableau(self.t.base, req.q.get("periode", "douze"), self.t.base.reglages()["alerte_jours"])
 
     def entree(self, req) -> dict:
-        return {"nouveaux": self.t.nouveaux()}
+        n = self.t.nouveaux_par_dossier()
+        return {"nouveaux": n.total(), "dossiers": n}
 
     def analyser(self, req) -> dict:
         """Passage demandé à la main : tout, ou une seule source. La messagerie suit son cours, « etat » donne son résultat."""
@@ -431,11 +432,20 @@ class Actions:
             return self._analyser_ailleurs(str(c.get("chemin") or ""), c.get("confirme") is True)
         if source not in ("tout", "entree", "messagerie"):
             raise Refus(400, "Source inconnue.")
+        if source == "entree" and c.get("dossier"):  # un seul des dossiers d'entrée
+            return {"documents": self.t.analyser_ailleurs(self._un_des(dossiers.entrees(r), c["dossier"])), "messagerie": False}
         if source == "messagerie" and not relie:
             raise Refus(409, "La messagerie n'est pas reliée.")
         if source != "entree" and relie:
             self.t.messagerie.relever()
         return {"documents": self.t.analyser_dossier() if source != "messagerie" else 0, "messagerie": source != "entree" and relie}
+
+    @staticmethod
+    def _un_des(connus: list[Path], choisi: object) -> Path:
+        d = next((x for x in connus if str(x) == choisi), None)
+        if not d or not d.is_dir():
+            raise Refus(404, "Ce dossier est introuvable.")
+        return d
 
     def _analyser_ailleurs(self, chemin: str, confirme: bool) -> dict:
         d = Path(chemin)
@@ -456,7 +466,7 @@ class Actions:
         return self.etat(req)
 
     def _reglages_surs(self, corps: dict, r: dict) -> dict:
-        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "affichage", "noms", "pret", "ia", "maj"}
+        permis = {"entree", "sortie", "autres", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "affichage", "noms", "pret", "ia", "maj"}
         if inconnus := set(corps) - permis:
             raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
         nouveau = {**r, **corps}
@@ -468,8 +478,8 @@ class Actions:
             nouveau["ia"]["repos"] = max(15, min(int(nouveau["ia"]["repos"]), 1800))
         if "maj" in corps:
             nouveau["maj"] = {**r["maj"], "auto": corps["maj"].get("auto") is True}
-        if "entree" in corps or "sortie" in corps:
-            self._verifier_dossiers(nouveau["entree"], nouveau["sortie"])
+        if {"entree", "sortie", "autres"} & set(corps):
+            self._verifier_dossiers(nouveau, dossiers.couples(r))
         try:
             nouveau["frequence"], nouveau["modele"] = regles_nom.verifier_frequence(nouveau["frequence"]), regles_nom.verifier_modele(nouveau["modele"])
         except ValueError as e:
@@ -521,27 +531,41 @@ class Actions:
         return None
 
     @staticmethod
-    def _verifier_dossiers(entree: str, sortie: str) -> None:
-        if not entree or not sortie:
+    def _verifier_dossiers(r: dict, connus: list[tuple[Path, Path]]) -> None:
+        """Chaque dossier d'entrée a sa sortie, et aucun ne se trouve dans une sortie : Tiroir reprendrait ses propres copies."""
+        if not isinstance(r["autres"], list) or not all(isinstance(x, dict) for x in r["autres"]):
             raise Refus(400, "Choisissez les deux dossiers.")
-        e, s = Path(entree), Path(sortie)
-        if not e.is_absolute() or not s.is_absolute():
-            raise Refus(400, "Indiquez le chemin complet du dossier.")
-        try:
-            e.mkdir(parents=True, exist_ok=True)
-            s.mkdir(parents=True, exist_ok=True)
-            e, s = e.resolve(), s.resolve()
-        except OSError as x:
-            raise Refus(400, f"Ce dossier est inaccessible ({x.strerror}).") from None
-        if e == s or e.is_relative_to(s):
-            raise Refus(400, "Le dossier d'entrée doit être en dehors du dossier de sortie.")
+        if len(r["autres"]) >= dossiers.MAXIMUM:
+            raise Refus(400, f"Tiroir regarde {dossiers.MAXIMUM} dossiers d'entrée au plus.")
+        r["autres"] = [{c: str(x.get(c) or "").strip() for c in ("entree", "sortie")} for x in r["autres"]]
+        vrais = []
+        for x in (r, *r["autres"]):
+            if not x["entree"] or not x["sortie"]:
+                raise Refus(400, "Choisissez les deux dossiers.")
+            e, s = Path(x["entree"]), Path(x["sortie"])
+            if not e.is_absolute() or not s.is_absolute():
+                raise Refus(400, "Indiquez le chemin complet du dossier.")
+            try:
+                if (e, s) not in connus:
+                    e.mkdir(parents=True, exist_ok=True)
+                    s.mkdir(parents=True, exist_ok=True)
+                vrais.append((e.resolve(), s.resolve()))
+            except OSError as y:
+                if (e, s) not in connus:
+                    raise Refus(400, f"Ce dossier est inaccessible ({y.strerror}).") from None
+                vrais.append((e, s))  # un disque débranché n'empêche pas de changer le reste
+        for n, (e, _) in enumerate(vrais):
+            if any(e == x for x, _ in vrais[:n]):
+                raise Refus(400, f"« {e} » est déjà un de vos dossiers d'entrée.")
+            if s := next((s for _, s in vrais if e.is_relative_to(s)), None):
+                raise Refus(400, "Le dossier d'entrée doit être en dehors du dossier de sortie." if len(vrais) == 1 else f"Le dossier d'entrée « {e} » doit être en dehors du dossier de sortie « {s} ».")
 
     def apercu_nom(self, req) -> dict:
         c, exemple = req.json(), partage.EXEMPLE
         if c.get("document"):  # fiche en cours de correction : les règles de l'utilisateur comptent aussi
             d = {**self._doc(c["document"]), **self._champs(c.get("champs") or {})}
             nom, dossier, regle = self.t.nommer(d)
-            return {"nom": nom, "dossier": str(dossier), "regle": regle["nom"] if regle and regle["modele"] else None}
+            return {"nom": nom, "dossier": str(dossier), "racine": str(dossiers.sortie_de(d, self.t.base.reglages())), "regle": regle["nom"] if regle and regle["modele"] else None}
         m, categories = {**self.t.base.reglages()["modele"], **(c.get("modele") or {})}, self.t.base.categories.toutes()
         origine = str(c.get("origine") or "scan_0042.pdf")
         if c.get("type") in categories and c["type"] != "facture":
@@ -556,9 +580,11 @@ class Actions:
         return {"chemin": systeme.choisir_dossier(str(c.get("titre") or "Choisir un dossier"), depart)}
 
     def ouvrir_dossier(self, req) -> dict:
-        r, lieu = self.t.base.reglages(), req.json().get("lieu")
-        lieux = {"entree": r["entree"], "sortie": r["sortie"], "modeles": str(self.t.dossier / "modeles")}
-        chemin = lieux.get(lieu)
+        c, r = req.json(), self.t.base.reglages()
+        lieu, racines = c.get("lieu"), dossiers.sorties(r)
+        chemin = {"entree": r["entree"], "sortie": r["sortie"], "modeles": str(self.t.dossier / "modeles")}.get(lieu)
+        if c.get("dossier") and lieu in ("entree", "sortie"):
+            chemin = self._un_des(dossiers.entrees(r) if lieu == "entree" else racines, c["dossier"])
         if lieu == "documents":  # le dossier le plus précis qui contient tous ceux de la liste affichée
             rangees = {str(Path(d["sortie"]).parent) for d in tableau.lister(self.t.base, self._filtres(req.q), 100_000)["documents"] if d["sortie"]}
             if not rangees:
@@ -566,8 +592,10 @@ class Actions:
             try:
                 chemin = os.path.commonpath(rangees)
             except ValueError:  # sur deux disques
-                chemin = r["sortie"]
-            if len(rangees) > 1 and not Path(chemin).is_relative_to(r["sortie"]):  # rangés à plusieurs endroits
+                chemin = ""
+            if len(rangees) > 1 and not any(Path(chemin).is_relative_to(s) for s in racines):  # rangés à plusieurs endroits
+                if len(racines) > 1:
+                    raise Refus(409, "Ces documents sont rangés dans plusieurs dossiers de sortie. Choisissez moins de documents, ou ouvrez leur dossier depuis leur fiche.")
                 chemin = r["sortie"]
         if not chemin or not Path(chemin).is_dir():
             raise Refus(404, "Ce dossier est introuvable.")

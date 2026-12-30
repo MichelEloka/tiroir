@@ -291,3 +291,50 @@ def test_noms_e_mails_heures_et_transfert_des_reglages(tmp_path):
         assert r["frequence"]["heure"] == "03:30" and r["messagerie"]["filtres"][0]["titre"] == "^(facture|devis)" and not r["messagerie"]["actif"]
         assert r["entree"] == str(d / "entree")
         assert page.erreurs == [] and page.exterieur == []
+
+
+def test_plusieurs_dossiers_d_entree_dans_le_navigateur(tmp_path):
+    """Un deuxième dossier d'entrée, avec sa propre sortie : ajouté, analysé seul, puis retiré."""
+    from bureautique import docx
+
+    def poser(f, titre):
+        f.write_bytes(docx([titre, "Entre Ascenseurs Imaginaires SAS, d'une part, et Société Modèle", "Fait à Ville, le 3 février 2026"]))
+        os.utime(f, (time.time() - 60,) * 2)
+
+    with service() as (d, i, p), fenetre(i, 1100, 700) as page:
+        preparer(d, i)
+        (d / "atelier").mkdir()
+        page.goto(page.url.split("#")[0] + "#/reglages/dossiers")
+        page.get_by_role("button", name="Ajouter un dossier d’entrée").click()
+        ajout = page.get_by_role("group", name="Nouveau dossier d’entrée")
+        ajout.get_by_role("textbox", name="Nouveau dossier d’entrée").fill(str(d / "sortie" / "dedans"))
+        ajout.get_by_role("button", name="Ajouter").click()
+        page.get_by_text("doit être en dehors du dossier de sortie").wait_for()  # refusé, la saisie reste
+        ajout.get_by_role("textbox", name="Nouveau dossier d’entrée").fill(str(d / "atelier"))
+        ajout.get_by_label("Son dossier de sortie").fill(str(d / "classement atelier"))
+        ajout.get_by_role("button", name="Ajouter").click()
+        atelier = page.get_by_role("group", name="Dossier atelier")
+        atelier.wait_for()
+        assert api(i, "GET", "/api/etat")["reglages"]["autres"] == [{"entree": str(d / "atelier"), "sortie": str(d / "classement atelier")}]
+
+        # les deux dossiers sont proposés à l'analyse, avec ce qui les attend
+        poser(d / "entree/a.docx", "# CONTRAT DE MAINTENANCE"), poser(d / "atelier/b.docx", "# CONTRAT DE LOCATION")
+        page.get_by_role("button", name="Choisir où analyser").click()
+        page.locator(".menu-ligne", has_text="atelier").get_by_text("1 nouveau fichier").wait_for()
+        page.locator(".menu-ligne button", has_text="atelier").first.click()
+        attendre(lambda: list((d / "classement atelier").glob("Contrats/2026/*.docx")))
+        assert not list((d / "sortie").rglob("*.docx"))
+        page.goto(page.url.split("#")[0] + "#/")
+        page.get_by_role("button", name="Ouvrir un dossier d’entrée").click()  # une petite liste : rien ne s'ouvre au hasard
+        assert page.locator(".lieux:popover-open button").all_inner_texts() == ["entree", "atelier"]
+        page.keyboard.press("Escape")
+        page.locator(".ligne-doc, .liste a, .liste button").first.click()
+        page.locator(".futur-nom").get_by_text("classement atelier › Contrats › 2026").wait_for()
+        page.get_by_text("dans le dossier « atelier »").wait_for()
+
+        page.goto(page.url.split("#")[0] + "#/reglages/dossiers")
+        page.get_by_role("group", name="Dossier atelier").get_by_role("button", name="Ne plus regarder ce dossier").click()
+        page.get_by_text("Tiroir ne regarde plus « atelier ».").wait_for()
+        attendre(lambda: api(i, "GET", "/api/etat")["reglages"]["autres"] == [])
+        assert list((d / "classement atelier").glob("Contrats/2026/*.docx")) and (d / "atelier/b.docx").exists()
+        assert page.exterieur == []

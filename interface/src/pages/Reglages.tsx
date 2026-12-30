@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react'
 import { api, envoyer, lire, useLecture } from '../api'
 import { Bouton, Choix, Interrupteur, Page } from '../composants'
 import { aller, useTiroir } from '../contexte'
+import { Couples } from '../Couples'
 import { moment, taille, pluriel } from '../format'
 import { Avancement } from '../MiseAJour'
 import { ConstructeurNom } from '../NomFichier'
-import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
+import { ChoixFrequence } from '../reglagesCommuns'
 import { Transfert } from '../Transfert'
 import type { Catalogue as CatalogueIa, Etat, ModeleIa, Reglages as R } from '../types'
 import { Messagerie } from './Messagerie'
@@ -20,8 +21,9 @@ export function Reglages({ onglet }: { onglet: string }) {
   const { etat, relire, tenter } = useTiroir()
   const r = etat.reglages
   const changer = async (corps: Partial<{ [K in keyof R]: K extends 'ia' ? Partial<R['ia']> : R[K] }>, message?: string) => {
-    await tenter(() => api('PUT', '/api/reglages', corps), message)
+    const fait = await tenter(() => api('PUT', '/api/reglages', corps), message)
     await relire()
+    return fait
   }
   return (
     <Page titre="Réglages">
@@ -30,8 +32,7 @@ export function Reglages({ onglet }: { onglet: string }) {
       </div>
       {onglet === 'dossiers' && (
         <div className="reglages">
-          <ChoixDossier lieu="entree" nom="Dossier d’entrée" aide="Tiroir y prend les nouveaux documents, sous-dossiers compris." valeur={r.entree} nuage={etat.nuage.entree} changer={(entree) => changer({ entree }, 'Dossier d’entrée enregistré.')} />
-          <ChoixDossier lieu="sortie" nom="Dossier de sortie" aide="Il reçoit les copies renommées. Les documents déjà rangés restent où ils sont." valeur={r.sortie} nuage={etat.nuage.sortie} changer={(sortie) => changer({ sortie }, 'Dossier de sortie enregistré.')} />
+          <Couples enregistrer={([premier, ...autres], message) => changer({ ...premier!, autres }, message)} />
           <section><h2>Fréquence d’analyse</h2><ChoixFrequence valeur={r.frequence} changer={(frequence) => changer({ frequence })} /></section>
           <Alertes valeur={r.alerte_jours} changer={(alerte_jours) => changer({ alerte_jours })} />
           <MesNoms noms={r.mes_noms} changer={(mes_noms) => changer({ mes_noms })} />
@@ -81,7 +82,7 @@ function MesNoms({ noms, changer }: { noms: string[]; changer: (n: string[]) => 
 
 const AVIS = { adapte: 'Adapté à cet ordinateur', juste: 'Possible, mais lent', lourd: 'Trop lourd pour cet ordinateur' }
 
-function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promise<void> }) {
+function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const { ia } = etat.reglages
   const { valeur: modeles, relire: chercher } = useLecture<ModeleIa[]>('/api/ia/modeles', etat.telechargement ? 1 : 0)
@@ -165,7 +166,7 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
 const NIVEAUX = { conseille: 'Conseillé pour cet ordinateur', possible: 'Possible', prudence: 'Déconseillé ici', impossible: 'Impossible ici' }
 
 /** Modèles essayés avec Tiroir. L'avis vient d'une mesure de cet ordinateur ; ceux qu'il ne peut pas faire tourner sont grisés. */
-function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
+function Catalogue({ rafraichir }: { rafraichir: () => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const t = etat.telechargement
   const { valeur, erreur } = useLecture<CatalogueIa>('/api/ia/catalogue', t ? 1 : 0)
@@ -210,7 +211,7 @@ function Catalogue({ rafraichir }: { rafraichir: () => Promise<void> }) {
   )
 }
 
-function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => Promise<void> }) {
+function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => Promise<unknown> }) {
   const { etat, relire, tenter, avertir } = useTiroir()
   const { maj } = etat
   const [cherche, setCherche] = useState(false)
@@ -238,7 +239,7 @@ function MisesAJour({ changer }: { changer: (c: { maj: { auto: boolean } }) => P
   )
 }
 
-function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme']; maj?: { auto: boolean } }) => Promise<void> }) {
+function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme']; maj?: { auto: boolean } }) => Promise<unknown> }) {
   const { etat, relire, tenter } = useTiroir()
   const { memoire: m, coeurs, reglages } = etat
   const [auto, setAuto] = useState<boolean | null>(null)

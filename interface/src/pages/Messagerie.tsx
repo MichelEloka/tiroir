@@ -1,7 +1,7 @@
-import { Check, CircleQuestionMark, MailPlus, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, CircleQuestionMark, FolderInput, MailPlus, Plus, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, envoyer, useLecture } from '../api'
-import { Bouton, Choix, Dialogue, Interrupteur } from '../composants'
+import { Bouton, Choix, Dialogue, Interrupteur, OuvrirDossier } from '../composants'
 import { useTiroir } from '../contexte'
 import { moment, pluriel } from '../format'
 import { ChoixFrequence } from '../reglagesCommuns'
@@ -43,7 +43,7 @@ export function Messagerie() {
           })}
           {!clients.length && <li className="discret">Ni Outlook ni Thunderbird sur cet ordinateur. Vous pouvez toujours déposer un e-mail enregistré (.eml ou .msg) dans Tiroir.</li>}
         </ul>
-        {nouveau && <div className="rangee"><Bouton onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'entree' }))}>Ouvrir le dossier d’entrée</Bouton></div>}
+        {nouveau && <div className="rangee"><OuvrirDossier lieu="entree" bouton={FolderInput}>Ouvrir {etat.reglages.autres.length ? 'un' : 'le'} dossier d’entrée</OuvrirDossier></div>}
       </section>
       {r.actif && <>
         <section>

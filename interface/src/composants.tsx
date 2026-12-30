@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import { envoyer } from './api'
 import { useBulleResume } from './BulleResume'
 import { aller, useTiroir } from './contexte'
-import { autreNom, autreNomDit, dateCourte, euros, moment, nomDoc, nomType, STATUTS, SUIVIS } from './format'
+import { autreNom, autreNomDit, dateCourte, dossiersDe, euros, moment, nomDoc, nomsDossiers, nomType, STATUTS, SUIVIS } from './format'
 import type { Conversation, Doc, Extrait, Souvenir, Statut, Suivi, TypeDoc } from './types'
 
 export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
@@ -95,12 +95,36 @@ export const resumeDoc = (d: Doc) => [d.emetteur, nomType(d.type), d.numero, d.o
 export const detailDoc = (d: Doc) => [nomType(d.type), d.numero, d.emetteur && d.objet].filter(Boolean).join(' · ')
 
 /** Le nom d'un dossier : un clic l'ouvre dans l'Explorateur de Windows. */
-export function LienDossier({ ouvrir, children }: { ouvrir: 'entree' | 'sortie' | 'modeles' | (() => Promise<unknown>); children: ReactNode }) {
+export function LienDossier({ ouvrir, children }: { ouvrir: () => Promise<unknown>; children: ReactNode }) {
   const { tenter } = useTiroir()
   return (
-    <button type="button" className="lien-dossier" title="Ouvrir ce dossier sur l’ordinateur" onClick={() => tenter(typeof ouvrir === 'string' ? () => envoyer('/api/ouvrir-dossier', { lieu: ouvrir }) : ouvrir)}>
+    <button type="button" className="lien-dossier" title="Ouvrir ce dossier sur l’ordinateur" onClick={() => tenter(ouvrir)}>
       {children}<FolderOpen size={15} aria-hidden />
     </button>
+  )
+}
+
+/** Ouvre le dossier d'entrée ou de sortie. S'il y en a plusieurs, une petite liste permet de choisir lequel. */
+export function OuvrirDossier({ lieu, bouton: Icone, children }: { lieu: 'entree' | 'sortie'; bouton?: LucideIcon; children: ReactNode }) {
+  const { etat, tenter } = useTiroir()
+  const id = useId()
+  const liste = useRef<HTMLDivElement>(null)
+  const chemins = dossiersDe(etat.reglages, lieu)
+  const noms = nomsDossiers(chemins)
+  const ouvrir = (dossier: string) => tenter(() => envoyer('/api/ouvrir-dossier', { lieu, dossier }))
+  const geste = chemins.length > 1 ? { popoverTarget: id } : { onClick: () => ouvrir(chemins[0]!) }
+  return (
+    <>
+      {Icone ? <Bouton icone={Icone} {...geste}>{children}</Bouton>
+        : <button type="button" className="lien-dossier" title="Ouvrir ce dossier sur l’ordinateur" {...geste}>{children}<FolderOpen size={15} aria-hidden /></button>}
+      {chemins.length > 1 && (
+        <div ref={liste} id={id} popover="auto" className="volet-temps lieux" role="group" aria-label="Quel dossier ouvrir ?">
+          {chemins.map((c, n) => (
+            <button key={c} type="button" title={c} onClick={() => { liste.current?.hidePopover(); void ouvrir(c) }}><FolderOpen size={17} aria-hidden /><span>{noms[n]}</span></button>
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 
