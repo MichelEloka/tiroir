@@ -3,22 +3,22 @@ import { useDeferredValue, useState } from 'react'
 import { api, parametres, useLecture } from '../api'
 import { Bouton, Choix, IconeSujet, Page, Vide } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { moment, periode, pluriel, TYPES_PLURIEL } from '../format'
+import { moment, periode, nomsType, pluriel } from '../format'
 import type { Conversation } from '../types'
 
-const SUJETS: Record<string, string> = { ...TYPES_PLURIEL, note: 'Notes', general: 'Général' }
+const nomSujet = (s: string) => (s === 'note' ? 'Notes' : s === 'general' ? 'Général' : nomsType(s))
 const sujetDe = (c: Conversation) => c.sujet ?? 'general'
 
 /** Toutes les conversations gardées, classées par date et par sujet. */
 export function Conversations() {
-  const { version, tenter } = useTiroir()
+  const { etat, version, tenter } = useTiroir()
   const [q, setQ] = useState('')
   const [sujet, setSujet] = useState('')
   const [oubli, setOubli] = useState<number | 'tout' | null>(null)
   const cherche = useDeferredValue(q.trim())
   const { valeur, relire } = useLecture<Conversation[]>(`/api/conversations${parametres({ q: cherche })}`, version)
 
-  const presents = Object.keys(SUJETS).filter((s) => valeur?.some((c) => sujetDe(c) === s))
+  const presents = [...etat.categories.map((c) => c.cle), 'note', 'general'].filter((s) => valeur?.some((c) => sujetDe(c) === s))
   const choisi = presents.includes(sujet) ? sujet : ''
   const groupes = new Map<string, Conversation[]>()
   for (const c of valeur ?? []) {
@@ -46,7 +46,7 @@ export function Conversations() {
           <input type="search" aria-label="Rechercher une conversation" placeholder="Un mot, un sujet, une question…" value={q} onChange={(e) => setQ(e.target.value)} />
           {q && <Bouton genre="discret" icone={X} aria-label="Effacer la recherche" onClick={() => setQ('')} />}
         </div>
-        {presents.length > 1 && <Choix nom="Sujet" valeur={choisi} changer={setSujet} options={[['', 'Toutes'], ...presents.map((s): [string, string] => [s, SUJETS[s]!])]} />}
+        {presents.length > 1 && <Choix nom="Sujet" valeur={choisi} changer={setSujet} options={[['', 'Toutes'], ...presents.map((s): [string, string] => [s, nomSujet(s)])]} />}
         {valeur?.length === 0 && (
           <Vide titre={cherche ? 'Aucune conversation à ce sujet' : 'Aucune conversation'}>
             <p>{cherche ? 'Essayez avec d’autres mots.' : 'Vos questions et les réponses seront gardées ici, avec leur date.'}</p>
@@ -62,7 +62,7 @@ export function Conversations() {
                     <IconeSujet sujet={c.sujet} />
                     <span className="ligne-doc-texte">
                       <strong>{c.titre}</strong>
-                      <small>{moment(c.fin)} · {SUJETS[sujetDe(c)]} · {pluriel(c.questions, 'question')}</small>
+                      <small>{moment(c.fin)} · {nomSujet(sujetDe(c))} · {pluriel(c.questions, 'question')}</small>
                     </span>
                   </button>
                   {oubli === c.id

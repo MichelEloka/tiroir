@@ -2,6 +2,18 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.5.0 — 30 décembre 2026
+
+- Tiroir lit et range aussi les fichiers Word, Excel, PowerPoint, LibreOffice, texte et les e-mails Outlook (.msg), sans que ces logiciels soient installés.
+- De nouvelles catégories apparaissent toutes seules, avec leur onglet : contrats, comptes rendus, attestations… Tiroir les crée quand un document en a besoin.
+- Vous pouvez aussi créer, renommer ou supprimer une catégorie, et déplacer des documents : cochez-les, ou faites-les glisser sur un onglet. L'assistant et la recherche suivent aussitôt.
+- Nouveau, Réglages > Règles : reconnaissez des fichiers à leur nom, leur extension ou leur contenu, et choisissez leur nom, leur dossier, leur catégorie et le moment où ils sont rangés. Une règle peut aussi ranger des fichiers que Tiroir ne sait pas lire, comme des plans.
+- Nouveau, Réglages > Messagerie : Tiroir prend les documents reçus dans Outlook classique ou Thunderbird, selon l'expéditeur ou le titre. Rien n'est modifié dans votre messagerie et aucun mot de passe n'est demandé.
+- Un e-mail glissé dans un dossier de messagerie nommé « Tiroir » est toujours pris.
+- Le tableau de bord montre les documents par catégorie.
+- Correction : le bouton « Télécharger » d'un document ne fonctionnait plus depuis la 0.4.0.
+- Correction : la date de fin d'un contrat pouvait être prise pour la date du document.
+
 ## 0.4.0 — 30 décembre 2026
 
 - Tiroir se met à jour depuis sa propre fenêtre. Quand une version est disponible, il le dit à l'ouverture et vous choisissez : mettre à jour maintenant ou plus tard. Un bouton permet aussi de chercher une mise à jour dans Réglages > Cet ordinateur.

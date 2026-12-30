@@ -32,6 +32,11 @@ MODELES = [
 PAR_ID = {m["id"]: m for m in MODELES}
 
 
+def fragile(modele: str) -> bool:
+    """Modèle connu pour se tromper souvent : Tiroir ne le laisse pas inventer de catégories."""
+    return any(m["defaut"] and m["fichier"] == modele for m in MODELES)
+
+
 # --------------------------------------------------------------------------- l'ordinateur
 
 def mesurer(dossier: Path, coeurs: int) -> dict:

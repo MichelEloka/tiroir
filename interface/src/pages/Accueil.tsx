@@ -3,10 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { envoyer, useLecture } from '../api'
 import { Bouton, DessinTiroir, LigneDoc, Page } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { echeance, euros, joursAvant, passage, pluriel, STATUTS } from '../format'
+import { echeance, euros, FORMATS, joursAvant, passage, pluriel, STATUTS } from '../format'
 import type { Doc } from '../types'
-
-const FORMATS = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.eml'
 
 export function Accueil() {
   const { etat, version, importer, avertir, tenter } = useTiroir()
@@ -50,7 +48,7 @@ export function Accueil() {
         <section className="depot">
           <DessinTiroir />
           <h2>Déposez vos documents ici</h2>
-          <p>PDF, scans, photos ou e-mails enregistrés (.eml). Vos originaux ne bougent pas.</p>
+          <p>PDF, scans, photos, Word, Excel, textes ou e-mails enregistrés. Vos originaux ne bougent pas.</p>
           <div className="rangee">
             <Bouton genre="principal" onClick={() => champ.current?.click()}>Choisir des fichiers</Bouton>
             <Bouton icone={FolderInput} onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'entree' }))}>Dossier d’entrée</Bouton>

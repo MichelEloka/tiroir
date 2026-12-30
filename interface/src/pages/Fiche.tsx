@@ -1,14 +1,15 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, RotateCcw, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, envoyer, useLecture } from '../api'
-import { Bouton, Choix, Page, Pastille, Vide } from '../composants'
+import { Bouton, Choix, ChoixCategorie, Page, Pastille, titreDoc, Vide } from '../composants'
 import { aller, ouvrirFichier, useTiroir } from '../contexte'
-import { dateCourte, lireMontant, moment, nomFichier, pluriel, SUIVIS, TYPES } from '../format'
+import { dateCourte, lireMontant, moment, nomFichier, nomType, pluriel, SUIVIS } from '../format'
 import type { Doc, DocComplet, NomChamp, Suivi, TypeDoc } from '../types'
+import { Retirer } from './Documents'
 
 const ARGENT: NomChamp[] = ['total_ht', 'tva', 'total_ttc', 'net_a_payer']
 const NOMS: Record<NomChamp, string> = {
-  type: 'Type', date_document: 'Date du document', emetteur: 'Expéditeur', numero: 'Numéro', objet: 'Objet', date_echeance: 'Échéance',
+  type: 'Catégorie', date_document: 'Date du document', emetteur: 'Expéditeur', numero: 'Numéro', objet: 'Objet', date_echeance: 'Échéance',
   total_ht: 'Total HT', tva: 'TVA', total_ttc: 'Total TTC', net_a_payer: 'Net à payer',
 }
 const SUIVIS_DE: Partial<Record<TypeDoc, Suivi[]>> = { facture: ['a_payer', 'payee'], devis: ['en_attente', 'accepte', 'refuse'] }
@@ -71,8 +72,8 @@ export function PageDocument({ id, passage }: { id: number; passage?: number[] }
   return (
     <Page
       large
-      titre={d ? (d.emetteur ?? d.origine) : 'Document'}
-      sous={d && [d.type && TYPES[d.type], d.numero, d.date_document && dateCourte(d.date_document)].filter(Boolean).join(' · ')}
+      titre={d ? titreDoc(d) : 'Document'}
+      sous={d && [d.type && nomType(d.type), d.numero, d.date_document && dateCourte(d.date_document)].filter(Boolean).join(' · ')}
       actions={<Bouton icone={ArrowLeft} onClick={() => (history.length > 1 ? history.back() : aller('/documents'))}>Retour</Bouton>}
     >
       {erreur ? <Vide titre={erreur.message} /> : <Fiche id={id} passage={passage} />}
@@ -87,7 +88,8 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   const { valeur: d, relire } = useLecture<DocComplet>(`/api/documents/${id}`, version)
   const [saisie, setSaisie] = useState<Saisie | null>(null)
   const [vise, setVise] = useState<NomChamp | null>(null)
-  const [nom, setNom] = useState<{ nom: string; dossier: string } | null>(null)
+  const [nom, setNom] = useState<{ nom: string; dossier: string; regle: string | null } | null>(null)
+  const [retrait, setRetrait] = useState(false)
   const [envoi, setEnvoi] = useState(false)
   const depart = useMemo(() => (d ? enSaisie(d) : null), [d])
   const v = saisie ?? depart
@@ -105,7 +107,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
   useEffect(() => {
     if (!d || !corps) return
     const t = setTimeout(() => {
-      api<{ nom: string; dossier: string }>('POST', '/api/apercu-nom', { champs: corps, origine: d.origine }).then(setNom, () => setNom(null))
+      api<{ nom: string; dossier: string; regle: string | null }>('POST', '/api/apercu-nom', { champs: corps, document: d.id }).then(setNom, () => setNom(null))
     }, 180)
     return () => clearTimeout(t)
   }, [corps, d])
@@ -144,9 +146,11 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
         {d.doublon_de && <p className="doutes">Ce fichier est identique à un document déjà reçu. <a href={`#/document/${d.doublon_de}`}>Voir l’autre</a></p>}
 
         <fieldset disabled={enCours || d.statut === 'doublon'}>
-          <Choix nom="Type de document" valeur={v.type as TypeDoc} changer={(t) => changer('type', t)}
-            options={(Object.keys(TYPES) as TypeDoc[]).map((t) => [t, TYPES[t]])} />
           <div className="grille-champs">
+            <div className={`champ entier ${doutes.has('type') ? 'doute' : ''}`}>
+              <span>{NOMS.type}</span>
+              <ChoixCategorie nom="Catégorie" valeur={v.type} vide={v.type ? undefined : 'À choisir'} changer={(t) => t && changer('type', t)} />
+            </div>
             {champsVisibles(v.type).map((c) => (
               <label key={c} className={`champ c-${c} ${c === 'emetteur' || (c === 'objet' && v.type !== 'facture') ? 'entier' : ''} ${doutes.has(c) ? 'doute' : ''} ${vise === c ? 'vise' : ''}`}>
                 <span>{NOMS[c]}</span>
@@ -166,6 +170,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
               <span>{d.statut === 'classe' && !change ? 'Rangé sous' : 'Sera rangé sous'}</span>
               <small>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</small>
               <strong>{d.statut === 'classe' && !change && d.sortie ? nomFichier(d.sortie) : nom.nom}</strong>
+              {nom.regle && <small>Selon votre règle « {nom.regle} »</small>}
             </div>
           )}
           {(d.statut !== 'classe' || change) && (
@@ -199,11 +204,18 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
               }}>Mettre de côté</Bouton>
             </>
           )}
+          {!enCours && <Bouton genre="discret" icone={Trash2} onClick={() => setRetrait(true)}>Retirer de Tiroir…</Bouton>}
         </div>
+        {retrait && <Retirer combien={1} fermer={() => setRetrait(false)} valider={async () => {
+          setRetrait(false)
+          if (await tenter(() => envoyer('/api/documents/oublier', { documents: [id] }), 'Document retiré de Tiroir.')) (apres ?? (() => aller('/documents')))()
+        }} />}
         <dl className="provenance">
           <div><dt>Fichier d’origine</dt><dd>{d.origine}</dd></div>
           {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
           <div><dt>Reçu le</dt><dd>{moment(d.recu)}{PROVENANCES[d.source]}</dd></div>
+          {d.mail && <div><dt>E-mail</dt><dd>« {d.mail.objet || 'Sans objet'} », de {d.mail.nom || d.mail.adresse || 'un expéditeur inconnu'}{d.mail.date && `, le ${moment(d.mail.date)}`}</dd></div>}
+          {d.regle_nom && <div><dt>Règle appliquée</dt><dd><a href="#/reglages/regles">{d.regle_nom}</a></dd></div>}
         </dl>
         {d.conversations.length > 0 && (
           <details className="journal">
@@ -227,7 +239,8 @@ function Lecture({ doc }: { doc: DocComplet }) {
   const comment =
     doc.methode === 'facturx' ? 'Facture électronique, données exactes'
       : doc.methode === 'texte' ? `Texte du PDF${doc.avec_ia ? ' et IA locale' : ''}`
-        : doc.methode === 'ocr' ? `Scan lu${doc.avec_ia ? ', avec l’IA locale' : ', sans IA'}` : ''
+        : doc.methode === 'fichier' ? `Fichier lu${doc.avec_ia ? ', avec l’IA locale' : ', sans IA'}`
+          : doc.methode === 'ocr' ? `Scan lu${doc.avec_ia ? ', avec l’IA locale' : ', sans IA'}` : ''
   return <small>{comment}{comment && doc.duree_ms >= 100 && `, en ${secondes} s`}</small>
 }
 
@@ -258,7 +271,7 @@ function Apercu({ doc, passage, vise, viser, remplir }: { doc: DocComplet; passa
         <div className="texte-lu">{doc.texte.split('\n').map((l, i) => <p key={i}>{l.replaceAll('  |  ', '   ')}</p>)}</div>
       </div>
     )
-  if (!doc.apercus) return <div className="apercu sans">{doc.statut === 'erreur' ? <p>Ce fichier ne peut pas être affiché.</p> : <p>Lecture en cours…</p>}</div>
+  if (!doc.apercus) return <div className="apercu sans">{doc.statut === 'erreur' ? <p>Ce fichier ne peut pas être affiché.</p> : ['attente', 'lecture'].includes(doc.statut) ? <p>Lecture en cours…</p> : <p>Pas d’aperçu pour ce format. Le fichier a été rangé sans être ouvert.</p>}</div>
   return (
     <div className="apercu" ref={cadre}>
       {doc.texte && <div className="apercu-choix"><Choix nom="Affichage" valeur="page" options={AFFICHAGES} changer={(v) => setTexte(v === 'texte')} /></div>}
@@ -281,6 +294,7 @@ function Apercu({ doc, passage, vise, viser, remplir }: { doc: DocComplet; passa
           })}
         </div>
       ))}
+      {doc.methode === 'fichier' && <p className="discret">Aperçu simplifié : le texte est celui du fichier, pas sa mise en page.</p>}
       {doc.pages > doc.apercus && <p className="discret">{pluriel(doc.pages - doc.apercus, 'autre page', 'autres pages')} dans le fichier.</p>}
     </div>
   )

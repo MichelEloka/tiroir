@@ -1,37 +1,64 @@
-import { Download, Search, X } from 'lucide-react'
+import { Download, PenLine, Plus, Search, Trash2, X } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
-import { envoyer, parametres, useLecture } from '../api'
-import { Bouton, detailDoc, IconeType, Page, Pastille, Source, titreDoc, Vide } from '../composants'
+import { api, envoyer, parametres, useLecture } from '../api'
+import { Bouton, ChoixCategorie, DemanderNom, detailDoc, Dialogue, IconeType, Page, Pastille, Source, titreDoc, Vide } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { dateCourte, euros, moment, pluriel, SUIVIS, TYPES_PLURIEL } from '../format'
-import type { Classement, Doc, Extrait, Suivi, TypeDoc } from '../types'
+import { dateCourte, euros, moment, nomsType, pluriel, SUIVIS } from '../format'
+import type { Categorie, Classement, Doc, Extrait, Suivi, TypeDoc } from '../types'
 
 const PAR_PAGE = 50
-const VUES: [string, string, Record<string, string>][] = [
-  ['tout', 'Tout', {}],
-  ...(Object.entries(TYPES_PLURIEL) as [TypeDoc, string][]).map(([t, n]) => [t, n, { type: t }] as [string, string, Record<string, string>]),
-  ['a_payer', 'À payer', { suivi: 'a_payer' }],
-  ['devis_attente', 'Devis en attente', { suivi: 'en_attente' }],
-  ['doublon', 'En double', { statut: 'doublon' }],
+const ETATS: [string, string, Record<string, string>][] = [
+  ['', 'Tous les suivis', {}], ['a_payer', 'À payer', { suivi: 'a_payer' }], ['payee', 'Payées', { suivi: 'payee' }], ['devis_attente', 'Devis en attente', { suivi: 'en_attente' }], ['doublon', 'En double', { statut: 'doublon' }],
 ]
 const SUITE: Partial<Record<Suivi, Suivi>> = { a_payer: 'payee', payee: 'a_payer' }
 
 export function Documents({ depart }: { depart?: string }) {
-  const { version, tenter } = useTiroir()
+  const { etat, version, relire, tenter, avertir } = useTiroir()
   const [q, setQ] = useState('')
-  const [vue, setVue] = useState(VUES.some((v) => v[0] === depart) ? depart! : 'tout')
+  const [suivi, setSuivi] = useState(ETATS.some((e) => e[0] === depart) ? depart! : '')
+  const [vue, setVue] = useState<TypeDoc | 'tout'>(etat.categories.some((c) => c.cle === depart) ? depart! : 'tout')
+  const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set())
+  const [glisses, setGlisses] = useState<number[]>([])
+  const [dialogue, setDialogue] = useState<'nouvelle' | 'renommer' | 'supprimer' | 'retirer' | null>(null)
   const [tri, setTri] = useState('recent')
   const [n, setN] = useState(PAR_PAGE)
   const [annee, setAnnee] = useState('')
   const [emetteur, setEmetteur] = useState('')
   const cherche = useDeferredValue(q)
   const communs = { q: cherche, emetteur, du: annee && `${annee}-01-01`, au: annee && `${annee}-12-31` }
-  const filtres = { ...communs, tri, ...VUES.find((v) => v[0] === vue)![2] }
+  const filtres = { ...communs, tri, type: vue === 'tout' ? '' : vue, ...ETATS.find((e) => e[0] === suivi)![2] }
   const { valeur: classes } = useLecture<Classement>(`/api/classement${parametres(filtres)}`, version)
   const { valeur } = useLecture<{ total: number; somme: number; documents: Doc[]; extraits?: Record<number, string> }>(`/api/documents${parametres({ ...filtres, limite: n })}`, version)
   const docs = valeur?.documents ?? []
   const vide = !!valeur && !docs.length
   const { valeur: proches } = useLecture<{ documents: Doc[]; extraits: Record<number, Extrait> }>(vide && cherche.trim().length > 3 ? `/api/proches${parametres({ q: cherche })}` : null, version)
+
+  const categorie = etat.categories.find((c) => c.cle === vue)
+  const ouvrir = (v: string) => { setVue(v); setN(PAR_PAGE); setChoisis(new Set()) }
+  const cocher = (id: number) => setChoisis((s) => new Set(s.has(id) ? [...s].filter((x) => x !== id) : [...s, id]))
+  const deplacer = async (documents: number[], type: TypeDoc) => {
+    setGlisses([])
+    if (await tenter(async () => {
+      const r = await envoyer<{ deplaces: number; a_verifier: number }>('/api/documents/deplacer', { documents, type })
+      if (r.deplaces || !r.a_verifier) avertir(r.deplaces ? `${pluriel(r.deplaces, 'document déplacé', 'documents déplacés')} vers « ${nomsType(type)} ».` : 'Rien à déplacer.')
+      if (r.a_verifier) avertir(`${pluriel(r.a_verifier, 'document reste', 'documents restent')} à vérifier : il manque une information.`)
+    })) setChoisis(new Set())
+  }
+  const creer = (nom: string) => tenter(async () => {
+    const { cle } = await envoyer<{ cle: string }>('/api/categories', { nom })
+    await relire()
+    setDialogue(null)
+    ouvrir(cle)
+  }, `Catégorie « ${nom} » créée.`)
+  const renommer = (nom: string) => tenter(async () => {
+    await envoyer(`/api/categories/${vue}`, { nom })
+    await relire()
+    setDialogue(null)
+  }, 'Catégorie renommée. Les fichiers rangés suivent.')
+  const retirer = async () => {
+    setDialogue(null)
+    if (await tenter(() => envoyer('/api/documents/oublier', { documents: [...choisis] }), `${pluriel(choisis.size, 'document retiré', 'documents retirés')} de Tiroir.`)) setChoisis(new Set())
+  }
 
   return (
     <Page
@@ -51,12 +78,22 @@ export function Documents({ depart }: { depart?: string }) {
         </select>
       </div>
       <div className="onglets-papier" role="tablist" aria-label="Filtrer">
-        {VUES.map(([c, nom]) => (
-          <button key={c} type="button" role="tab" aria-selected={vue === c} onClick={() => { setVue(c); setN(PAR_PAGE) }}>{nom}{classes?.types[c as TypeDoc] ? <small>{classes.types[c as TypeDoc]}</small> : null}</button>
+        <button type="button" role="tab" aria-selected={vue === 'tout'} onClick={() => ouvrir('tout')}>Tout</button>
+        {etat.categories.map((c) => (
+          <button
+            key={c.cle} type="button" role="tab" aria-selected={vue === c.cle} className={glisses.length && c.cle !== vue ? 'cible' : ''} onClick={() => ouvrir(c.cle)}
+            onDragOver={(e) => { if (glisses.length) { e.preventDefault(); e.currentTarget.dataset.survol = '' } }}
+            onDragLeave={(e) => delete e.currentTarget.dataset.survol}
+            onDrop={(e) => { e.preventDefault(); delete e.currentTarget.dataset.survol; if (glisses.length) void deplacer(glisses, c.cle) }}
+          >{c.pluriel}{classes?.types[c.cle] ? <small>{classes.types[c.cle]}</small> : null}</button>
         ))}
+        <button type="button" className="ajouter" onClick={() => setDialogue('nouvelle')}><Plus size={15} aria-hidden />Catégorie</button>
       </div>
-      {classes && (classes.annees.length > 0 || classes.emetteurs.length > 0 || annee || emetteur) && (
+      {classes && (
         <div className="tiroirs">
+          <select aria-label="Suivi" value={suivi} onChange={(e) => { setSuivi(e.target.value); setN(PAR_PAGE) }}>
+            {ETATS.map(([c, nom]) => <option key={c} value={c}>{nom}</option>)}
+          </select>
           <select aria-label="Année" value={annee} onChange={(e) => { setAnnee(e.target.value); setN(PAR_PAGE) }}>
             <option value="">Toutes les années</option>
             {annee && !classes.annees.some((a) => a.annee === annee) && <option value={annee}>{annee} (0)</option>}
@@ -67,7 +104,14 @@ export function Documents({ depart }: { depart?: string }) {
             {emetteur && !classes.emetteurs.some((x) => x.nom === emetteur) && <option value={emetteur}>{emetteur} (0)</option>}
             {classes.emetteurs.map((x) => <option key={x.nom} value={x.nom}>{x.nom} ({x.n})</option>)}
           </select>
-          {(annee || emetteur) && <Bouton genre="discret" icone={X} onClick={() => { setAnnee(''); setEmetteur('') }}>Tout afficher</Bouton>}
+          {(annee || emetteur || suivi) && <Bouton genre="discret" icone={X} onClick={() => { setAnnee(''); setEmetteur(''); setSuivi('') }}>Tout afficher</Bouton>}
+          {categorie && categorie.origine !== 'base' && (
+            <span className="gerer">
+              {categorie.origine === 'tiroir' && <small>Créée par Tiroir le {dateCourte(categorie.creee)}</small>}
+              <Bouton genre="discret" icone={PenLine} onClick={() => setDialogue('renommer')}>Renommer</Bouton>
+              <Bouton genre="discret" icone={Trash2} onClick={() => setDialogue('supprimer')}>Supprimer la catégorie…</Bouton>
+            </span>
+          )}
         </div>
       )}
       {vide && cherche && proches && proches.documents.length > 0 ? (
@@ -77,13 +121,18 @@ export function Documents({ depart }: { depart?: string }) {
         </section>
       ) : vide ? (
         <Vide titre={q ? `Rien pour « ${q} »` : 'Aucun document ici'}>
-          <p>{q ? 'Essayez un autre mot, ou seulement le début du nom.' : 'Déposez des fichiers dans cette fenêtre pour commencer.'}</p>
+          <p>{q ? 'Essayez un autre mot, ou seulement le début du nom.' : categorie ? 'Tiroir y rangera les prochains. Vous pouvez aussi y glisser des documents depuis un autre onglet.' : 'Déposez des fichiers dans cette fenêtre pour commencer.'}</p>
         </Vide>
       ) : (
         <div className="table">
           {docs.map((d) => (
-            <div key={d.id} className="table-ligne" title={`${d.origine}, reçu le ${moment(d.recu)}`}>
+            <div
+              key={d.id} className={`table-ligne ${choisis.has(d.id) ? 'choisie' : ''}`} title={`${d.origine}, reçu le ${moment(d.recu)}`} draggable
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', titreDoc(d)); setGlisses(choisis.has(d.id) ? [...choisis] : [d.id]) }}
+              onDragEnd={() => setGlisses([])}
+            >
               <button type="button" className="table-lien" onClick={() => aller(`/document/${d.id}`)} aria-label={`Ouvrir ${titreDoc(d)}`} />
+              <label className="cocher"><input type="checkbox" checked={choisis.has(d.id)} onChange={() => cocher(d.id)} aria-label={`Choisir ${titreDoc(d)}`} /></label>
               <IconeType type={d.type} />
               <span className="ligne-doc-texte"><strong>{titreDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? detailDoc(d) : d.origine}</small>{valeur?.extraits?.[d.id] && <Trouve t={valeur.extraits[d.id]!} />}</span>
               <span className="table-date">{dateCourte(d.date_document)}</span>
@@ -102,7 +151,49 @@ export function Documents({ depart }: { depart?: string }) {
         </div>
       )}
       {valeur && valeur.total > docs.length && <div className="rangee centre"><Bouton onClick={() => setN(Math.min(n + PAR_PAGE, 200))}>Afficher la suite</Bouton></div>}
+      {choisis.size > 0 && (
+        <div className="selection" role="region" aria-label="Documents choisis">
+          <strong>{pluriel(choisis.size, 'document choisi', 'documents choisis')}</strong>
+          <ChoixCategorie nom="Déplacer vers" valeur="" vide="Déplacer vers…" changer={(t) => t && void deplacer([...choisis], t)} />
+          <Bouton genre="discret" icone={Trash2} onClick={() => setDialogue('retirer')}>Retirer de Tiroir…</Bouton>
+          <Bouton genre="discret" icone={X} aria-label="Ne plus rien choisir" onClick={() => setChoisis(new Set())} />
+        </div>
+      )}
+      {dialogue === 'nouvelle' && <DemanderNom titre="Nouvelle catégorie" bouton="Créer" valider={creer} fermer={() => setDialogue(null)} />}
+      {dialogue === 'renommer' && categorie && <DemanderNom titre={`Renommer « ${categorie.nom} »`} valeur={categorie.nom} bouton="Renommer" valider={renommer} fermer={() => setDialogue(null)} />}
+      {dialogue === 'supprimer' && categorie && <SupprimerCategorie categorie={categorie} fermer={() => setDialogue(null)} apres={ouvrir} />}
+      {dialogue === 'retirer' && <Retirer combien={choisis.size} valider={retirer} fermer={() => setDialogue(null)} />}
     </Page>
+  )
+}
+
+/** Les documents d'une catégorie supprimée ne se perdent pas : ils vont dans une autre. */
+function SupprimerCategorie({ categorie, fermer, apres }: { categorie: Categorie; fermer: () => void; apres: (vers: string) => void }) {
+  const { etat, relire, tenter } = useTiroir()
+  const [vers, setVers] = useState('autre')
+  const supprimer = () => tenter(async () => {
+    apres(vers)
+    await api('DELETE', `/api/categories/${categorie.cle}${parametres({ vers })}`)
+    await relire()
+    fermer()
+  }, `Catégorie « ${categorie.nom} » supprimée.`)
+  return (
+    <Dialogue titre={`Supprimer « ${categorie.nom} » ?`} fermer={fermer}
+      actions={<><Bouton genre="danger" onClick={() => void supprimer()}>Supprimer la catégorie</Bouton><Bouton genre="discret" onClick={fermer}>Annuler</Bouton></>}>
+      <p>Aucun document n’est supprimé. Ils seront déplacés, et Tiroir ne recréera pas cette catégorie.</p>
+      <label className="vers">Déplacer ses documents vers{' '}
+        <select value={vers} onChange={(e) => setVers(e.target.value)}>{etat.categories.filter((c) => c.cle !== categorie.cle).map((c) => <option key={c.cle} value={c.cle}>{c.pluriel}</option>)}</select>
+      </label>
+    </Dialogue>
+  )
+}
+
+export function Retirer({ combien, valider, fermer }: { combien: number; valider: () => Promise<void>; fermer: () => void }) {
+  return (
+    <Dialogue titre={combien > 1 ? `Retirer ${combien} documents de Tiroir ?` : 'Retirer ce document de Tiroir ?'} fermer={fermer}
+      actions={<><Bouton genre="danger" onClick={() => void valider()}>Retirer</Bouton><Bouton genre="discret" onClick={fermer}>Annuler</Bouton></>}>
+      <p>La copie rangée, le texte lu et ce que l’assistant en sait seront effacés. Votre fichier d’origine reste à sa place.</p>
+    </Dialogue>
   )
 }
 

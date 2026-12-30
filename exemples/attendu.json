@@ -260,5 +260,32 @@
   "total_ht": 1239.48,
   "tva": 247.9,
   "total_ttc": 1487.38
+ },
+ "contrat ascenseur.docx": {
+  "type": "contrat",
+  "date_document": "2026-02-03",
+  "emetteur": "Ascenseurs Imaginaires SAS"
+ },
+ "CR équipe.odt": {
+  "type": "compte-rendu",
+  "date_document": "2026-03-12"
+ },
+ "attestation.rtf": {
+  "type": "attestation",
+  "date_document": "2026-10-08"
+ },
+ "suivi clients.xlsx": {
+  "type": "tableau"
+ },
+ "projet.pptx": {
+  "type": "presentation"
+ },
+ "Horaires.msg": {
+  "type": "e-mail",
+  "date_document": "2026-12-05",
+  "emetteur": "Garage Modèle"
+ },
+ "consignes.txt": {
+  "type": "procedure"
  }
 }

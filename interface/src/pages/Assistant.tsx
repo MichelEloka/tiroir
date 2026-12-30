@@ -4,7 +4,7 @@ import { converser, lire, useLecture } from '../api'
 import { useDepot } from '../App'
 import { Bouton, CarteSouvenir, DessinTiroir, Page, Pastille, Source } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { maintenantIso, moment, periode, pluriel } from '../format'
+import { FORMATS, maintenantIso, moment, periode, pluriel } from '../format'
 import type { Conversation, Doc, Message } from '../types'
 
 const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quand ai-je reçu le dernier courrier ?']
@@ -120,7 +120,7 @@ export function Assistant({ demande }: { demande?: string }) {
           {joints.length > 0 && <div className="joints">{joints.map((j) => <Joint key={j} id={j} retirer={() => setJoints(joints.filter((x) => x !== j))} />)}</div>}
           <div className="saisie-ligne">
             <Bouton genre="discret" icone={Paperclip} aria-label="Joindre un document" title="Joindre un document" onClick={() => fichiers.current?.click()} />
-            <input ref={fichiers} type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.eml" onChange={(e) => { void joindre([...(e.target.files ?? [])]); e.target.value = '' }} />
+            <input ref={fichiers} type="file" multiple hidden accept={FORMATS} onChange={(e) => { void joindre([...(e.target.files ?? [])]); e.target.value = '' }} />
             <textarea
               ref={champ} rows={1} value={texte} aria-label="Votre question" autoFocus
               placeholder={survol ? 'Lâchez le document ici' : joints.length ? 'Que voulez-vous savoir sur ce document ?' : 'Posez une question ou déposez un document'}

@@ -112,8 +112,9 @@ class IaFactice:
     def __init__(self, reponse):
         self.reponse, self.demandes = reponse, []
 
-    def __call__(self, ia, texte, champs, noms):
+    def __call__(self, ia, texte, champs, noms, categories=None):
         self.demandes.append(champs)
+        assert "Facture" in categories
         if isinstance(self.reponse, Exception):
             raise self.reponse
         return {c: self.reponse.get(c) for c in champs}

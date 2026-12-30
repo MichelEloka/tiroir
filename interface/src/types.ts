@@ -1,4 +1,6 @@
-export type TypeDoc = 'facture' | 'avoir' | 'devis' | 'courrier' | 'autre'
+/** Clé d'une catégorie : « facture », « contrat », ou celle d'une catégorie ajoutée. */
+export type TypeDoc = string
+export interface Categorie { cle: TypeDoc; nom: string; pluriel: string; genre: 'm' | 'f'; origine: 'base' | 'tiroir' | 'utilisateur'; creee: string | null }
 export type Statut = 'attente' | 'lecture' | 'attente_ia' | 'ia' | 'verifier' | 'classe' | 'doublon' | 'erreur' | 'ignore'
 export type Suivi = 'a_payer' | 'payee' | 'en_attente' | 'accepte' | 'refuse'
 
@@ -22,7 +24,7 @@ export interface Doc extends Champs {
   source: 'dossier' | 'depot' | 'assistant' | 'e-mail'
   statut: Statut
   suivi: Suivi | null
-  methode: 'texte' | 'ocr' | 'facturx' | null
+  methode: 'texte' | 'ocr' | 'facturx' | 'fichier' | null
   sortie: string | null
   doublon_de: number | null
   pages: number
@@ -47,6 +49,9 @@ export interface DocComplet extends Doc {
   texte: string
   original_present: boolean
   conversations: Conversation[]
+  /** E-mail qui a apporté ce document. */
+  mail: { nom: string; adresse: string; objet: string; date: string | null } | null
+  regle_nom: string | null
 }
 
 export interface Modele {
@@ -57,6 +62,25 @@ export interface Modele {
   dossiers: string[]
 }
 export interface Frequence { mode: 'continu' | 'heure' | 'jour' | 'semaine' | 'manuel'; heure: string; jour: number }
+
+/** Règle de l'utilisateur : quels fichiers, puis quoi en faire et quand. */
+export interface Regle {
+  id?: number
+  nom: string
+  actif: boolean
+  si: { nom: string; extensions: string[]; type: TypeDoc; emetteur: string; texte: string }
+  categorie: TypeDoc
+  direct: boolean
+  modele: Modele | null
+  frequence: Frequence | null
+}
+export interface EssaiRegle { attente: number; fichiers: string[]; ranges: number; exemples: { avant: string; nom: string; dossier: string }[] }
+
+export interface ReglagesMessagerie {
+  actif: boolean; client: string; filtres: { expediteur: string; titre: string }[]; tous: boolean; texte: boolean; remonter: number; frequence: Frequence
+}
+export interface EtatMessagerie { en_cours: boolean; message: string; recus: number; dernier: string | null | undefined }
+export interface Messagerie { clients: { id: string; nom: string; utilisable: boolean; ouvert: boolean }[]; reglages: ReglagesMessagerie; etat: EtatMessagerie }
 
 export interface Reglages {
   pret: boolean
@@ -70,6 +94,8 @@ export interface Reglages {
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
   maj: { auto: boolean }
+  regles: Regle[]
+  messagerie: ReglagesMessagerie
 }
 
 export interface VersionTiroir { version: string; date: string; points: string[] }
@@ -97,6 +123,8 @@ export interface Etat {
   nuage: { entree: string; sortie: string }
   proposes: { entree: string; sortie: string }
   echeances: Doc[]
+  categories: Categorie[]
+  messagerie: EtatMessagerie
 }
 
 /** Modèle essayé avec Tiroir, avec l'avis calculé pour cet ordinateur. */
@@ -143,4 +171,4 @@ export type Methode = 'calcul' | 'recherche' | 'ia' | 'note' | 'souvenir'
 /** Échange passé, ou note de l'utilisateur (« Retiens que… »). */
 export interface Souvenir { id: number; conversation: number; quand: string; genre: Methode; question: string; reponse: string }
 
-export interface Conversation { id: number; titre: string; debut: string; fin: string; sujet: TypeDoc | 'note' | null; questions: number }
+export interface Conversation { id: number; titre: string; debut: string; fin: string; sujet: TypeDoc | null; questions: number }

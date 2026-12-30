@@ -1,4 +1,4 @@
-import type { Statut, Suivi, TypeDoc } from './types'
+import type { Categorie, Statut, Suivi, TypeDoc } from './types'
 
 const EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const EUROS_RONDS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
@@ -77,8 +77,15 @@ export const pluriel = (n: number, un: string, plusieurs = `${un}s`) => `${n.toL
 
 export const nomFichier = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin
 
-export const TYPES: Record<TypeDoc, string> = { facture: 'Facture', avoir: 'Avoir', devis: 'Devis', courrier: 'Courrier', autre: 'Autre' }
-export const TYPES_PLURIEL: Record<TypeDoc, string> = { facture: 'Factures', avoir: 'Avoirs', devis: 'Devis', courrier: 'Courriers', autre: 'Autres' }
+/** Catégories du moment, dans l'ordre des onglets. Mises à jour à chaque lecture de l'état du service. */
+let categories: Categorie[] = []
+export const retenirCategories = (c: Categorie[]) => void (categories = c)
+export const nomType = (t: TypeDoc | null) => categories.find((c) => c.cle === (t ?? 'autre'))?.nom ?? 'Autre'
+export const nomsType = (t: TypeDoc | null) => categories.find((c) => c.cle === (t ?? 'autre'))?.pluriel ?? 'Autres'
+
+/** Formats proposés dans la fenêtre « Choisir des fichiers ». */
+export const FORMATS = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.docx,.docm,.dotx,.doc,.odt,.ott,.rtf,.txt,.md,.log,.html,.htm,.xlsx,.xlsm,.ods,.csv,.tsv,.pptx,.ppsx,.odp,.eml,.msg'
+
 export const SUIVIS: Record<Suivi, string> = { a_payer: 'À payer', payee: 'Payée', en_attente: 'En attente', accepte: 'Accepté', refuse: 'Refusé' }
 export const STATUTS: Record<Statut, string> = {
   attente: 'En file d’attente', lecture: 'Lecture', attente_ia: 'Attend l’IA', ia: 'Lecture par l’IA',

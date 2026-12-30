@@ -80,7 +80,9 @@ def test_email_et_piece_jointe_piegee(s, t):
     assert (t.dossier / "imports" / "demarrage.pdf").exists()
     m = EmailMessage()
     m.set_content("Sans pièce jointe")
-    assert appel(s, "POST", "/api/import?nom=vide.eml", bytes(m))[0].status == 415
+    r, v = appel(s, "POST", "/api/import?nom=vide.eml", bytes(m))  # le message lui-même devient un document
+    assert r.status == 200 and [t.base.document(i)["origine"] for i in v["documents"]] == ["vide.eml"]
+    assert appel(s, "POST", "/api/import?nom=abime.eml", b"")[0].status in (400, 415)
 
 
 def test_reglages_refuses(s, tmp_path):

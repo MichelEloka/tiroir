@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from .categories import Categories
 from .nommage import MODELE_DEFAUT
 
 SCHEMA = """
@@ -20,7 +21,8 @@ CREATE TABLE IF NOT EXISTS documents(
   total_ht REAL, tva REAL, total_ttc REAL, net_a_payer REAL,
   sortie TEXT, doublon_de INTEGER, pages INTEGER DEFAULT 0, apercus INTEGER DEFAULT 0,
   segments TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '{}', texte TEXT NOT NULL DEFAULT '',
-  duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT, date_fichier TEXT
+  duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT, date_fichier TEXT,
+  courriel INTEGER, regle INTEGER, replacer INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS i_empreinte ON documents(empreinte);
 CREATE INDEX IF NOT EXISTS i_statut ON documents(statut);
@@ -32,6 +34,9 @@ CREATE TABLE IF NOT EXISTS passages(
 CREATE INDEX IF NOT EXISTS i_passages ON passages(document);
 CREATE INDEX IF NOT EXISTS i_sans_vecteur ON passages(id) WHERE vecteur IS NULL;
 CREATE VIRTUAL TABLE IF NOT EXISTS passages_mots USING fts5(texte, content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2");
+CREATE TABLE IF NOT EXISTS categories(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, origine TEXT NOT NULL, creee TEXT NOT NULL, vers TEXT);
+CREATE TABLE IF NOT EXISTS titres(titre TEXT PRIMARY KEY, categorie TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS courriels(id INTEGER PRIMARY KEY, cle TEXT NOT NULL UNIQUE, nom TEXT NOT NULL, adresse TEXT NOT NULL, objet TEXT NOT NULL, date TEXT);
 CREATE TABLE IF NOT EXISTS vus(chemin TEXT PRIMARY KEY, taille INTEGER, modifie REAL);
 CREATE TABLE IF NOT EXISTS expediteurs(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, fois INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY, document INTEGER, quand TEXT NOT NULL, action TEXT NOT NULL);
@@ -62,6 +67,9 @@ EVOLUTIONS: list[str] = [
        INSERT INTO conversations(titre,debut,fin) SELECT substr((SELECT contenu FROM messages q WHERE q.role='user' AND substr(q.quand,1,10)=substr(m.quand,1,10) ORDER BY id LIMIT 1),1,90), MIN(quand), MAX(quand)
          FROM messages m GROUP BY substr(quand,1,10) HAVING SUM(role='user')>0 ORDER BY 2;
        UPDATE messages SET conversation=(SELECT id FROM conversations WHERE substr(debut,1,10)=substr(quand,1,10))""",
+    # 0.5.0 : e-mail d'origine, règle appliquée, copie à déplacer. Les nouvelles tables sont créées par SCHEMA.
+    """ALTER TABLE documents ADD COLUMN courriel INTEGER; ALTER TABLE documents ADD COLUMN regle INTEGER;
+       ALTER TABLE documents ADD COLUMN replacer INTEGER NOT NULL DEFAULT 0""",
 ]
 
 
@@ -71,7 +79,7 @@ class DonneesTropRecentes(Exception):
 
 LEGERES = (
     "id, origine, source, statut, suivi, methode, doutes, type, date_document, emetteur, numero, objet, date_echeance, "
-    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite, date_fichier"
+    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite, date_fichier, courriel, regle"
 )
 
 DEFAUTS = {
@@ -87,6 +95,9 @@ DEFAUTS = {
     "theme": "auto",
     "maj": {"auto": True, "vue": "", "reportee": "", "tentee": ""},  # versions lue et en cours d'installation, jour du dernier « Plus tard »
     "dernier_passage": None,
+    "regles": [],  # règles de nom de l'utilisateur, voir regles_nom.py
+    "messagerie": {"actif": False, "client": "", "filtres": [], "tous": False, "texte": False, "remonter": 7, "frequence": {"mode": "continu", "heure": "20:00", "jour": 0}},
+    "passages": {},  # dernier passage de chaque règle et de la messagerie
 }
 
 
@@ -97,7 +108,7 @@ def maintenant() -> str:
 class Base:
     def __init__(self, fichier: Path):
         fichier.parent.mkdir(parents=True, exist_ok=True)
-        self.verrou, self.fichier = threading.RLock(), fichier
+        self.verrou, self.fichier, self.categories = threading.RLock(), fichier, Categories(self)
         self.c = sqlite3.connect(fichier, check_same_thread=False, isolation_level=None)
         self.c.row_factory = sqlite3.Row
         try:
@@ -125,6 +136,10 @@ class Base:
                         self.c.execute("ROLLBACK")
                     raise
         self.c.executescript(f"{SCHEMA} PRAGMA user_version={actuelle};")
+        if version < actuelle:
+            with self.transaction():  # le contenu de l'index peut avoir changé d'une version à l'autre
+                for d in self.lire("SELECT id FROM documents WHERE id IN (SELECT rowid FROM recherche)"):
+                    self.indexer(d["id"])
 
     def fermer(self) -> None:
         with self.verrou:
@@ -186,7 +201,9 @@ class Base:
 
     def indexer(self, ident: int) -> None:
         d = self.document(ident)
-        nom = " ".join(filter(None, (d["origine"], Path(d["sortie"]).name if d["sortie"] else "")))
+        genre = self.categories.toutes().get(d["type"] if d["type"] != "autre" else "", {})
+        mail = self.un("SELECT nom, adresse, objet FROM courriels WHERE id=?", d["courriel"]) or {}
+        nom = " ".join(filter(None, (d["origine"], Path(d["sortie"]).name if d["sortie"] else "", genre.get("nom"), genre.get("pluriel"), *mail.values())))
         with self.verrou:
             self.c.execute("DELETE FROM recherche WHERE rowid=?", (ident,))
             self.c.execute(

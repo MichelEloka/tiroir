@@ -12,11 +12,12 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-TYPES = ("facture", "avoir", "devis", "courrier", "autre")
+TYPES = ("facture", "avoir", "devis", "courrier", "autre")  # les autres catégories sont dans categories.py
 MONTANTS = ("total_ht", "tva", "total_ttc", "net_a_payer")
 CHAMPS = ("type", "date_document", "emetteur", "numero", "objet", "date_echeance", *MONTANTS)
 
 SEUIL = 0.7  # en dessous, le champ est jugé incertain
+PAGES_UTILES = 6  # au-delà, seule la dernière page compte : les annexes d'un long document ne disent rien de son type ni de sa date
 
 
 @dataclass
@@ -37,6 +38,11 @@ def sans_accent(t: str) -> str:
 def cle(t: str) -> str:
     """Forme comparable : minuscules, sans accents ni ponctuation."""
     return re.sub(r"[^a-z0-9]+", " ", sans_accent(t).lower()).strip()
+
+
+def minuscule(nom: str) -> str:
+    """« Bulletin de paie » → « bulletin de paie », mais « RIB » et « CV » restent tels quels."""
+    return nom if nom[1:2].isupper() else nom[:1].lower() + nom[1:]
 
 
 def rangees(segments: list[dict]) -> list[list[int]]:
@@ -145,10 +151,17 @@ class Page:
 
     def __init__(self, segments: list[dict]):
         self.segments = segments
-        self.lignes = rangees(segments)
+        fin = max((s["p"] for s in segments), default=0)
+        self.lignes = [r for r in rangees(segments) if segments[r[0]]["p"] < PAGES_UTILES or segments[r[0]]["p"] == fin]
         self.textes = ["  ".join(segments[i]["t"] for i in r) for r in self.lignes]
         self.bruts = [sans_accent(t).lower() for t in self.textes]
         self.tout = "\n".join(self.bruts)
+        tailles = sorted(s["h"] for s in segments if s["p"] == 0) or [0.01]
+        self.taille = tailles[len(tailles) // 2]  # hauteur ordinaire d'une ligne
+
+    def haut(self):
+        """Lignes où se trouve un titre : le haut de la première page."""
+        return ((i, self.segments[i]) for r in self.lignes for i in r if self.segments[i]["p"] == 0 and self.segments[i]["y"] < 0.45)
 
 
 RE_TYPE = {
@@ -161,8 +174,52 @@ RE_TYPE = {
 }
 
 
-def trouver_type(pg: Page) -> Champ:
-    score = dict.fromkeys(RE_TYPE, 0.0)
+RE_PAS_TITRE = r"@|^\W*(?:de|a|date|envoye|objet|page|tel|siret|siren|tva|www|pieces? jointes?)\b\W*[:\d]|\d{2}[ .]\d{2}[ .]\d{2}[ .]\d{2}|\b\d{5} [a-z]"
+
+
+def titre_de(pg: Page, sauf: str = "") -> tuple[int, str] | None:
+    """La ligne qui sert de titre : la plus grande du haut de la première page, à défaut la première."""
+    meilleur = None
+    for i, s in pg.haut():
+        t, c = s["t"].strip(), cle(s["t"])
+        if len(t) > 90 or sum(x.isalpha() for x in t) < 4 or re.search(RE_PAS_TITRE, sans_accent(t).lower()) or (cle(sauf) and cle(sauf) in c):
+            continue
+        note = round(s["h"] / pg.taille, 1)
+        if meilleur is None or note > meilleur[0] + 0.15:
+            meilleur = (note, i, t)
+    return meilleur and meilleur[1:]
+
+
+def cle_titre(titre: str) -> str:
+    """Ce qui ne change pas d'un document à l'autre d'une même série : « Planning semaine 12 » → « planning semaine »."""
+    mots = [m for m in cle(titre).split() if not any(x.isdigit() for x in m) and m not in MOIS and len(m) > 1]
+    return " ".join(mots[:8]) if any(len(m) > 3 for m in mots) else ""
+
+
+def genre_de(pg: Page, genres: list) -> tuple[str, int, bool] | None:
+    """Catégorie annoncée par un titre : (catégorie, segment, titre bien visible)."""
+    trouve, premiere = None, next((i for i, _ in pg.haut()), None)
+    for i, s in pg.haut():
+        t, c = s["t"].strip(), cle(s["t"])
+        if len(t) > 90 or not c:
+            continue
+        lettres = [x for x in t if x.isalpha()]
+        grand = s["h"] >= 1.2 * pg.taille or (len(lettres) > 3 and all(x.isupper() for x in lettres))
+        if not grand and i != premiere and (re.search(r"n\s?[°º]|:|\bn[o°]\b|[.;,]$|\d{4}", sans_accent(t).lower()) or len(t) > 60):
+            continue  # « Contrat n° 4512 » dans l'en-tête d'une lettre est une référence, pas un titre
+        valeur, suite = next(((v, c[m.end():]) for v, motif in genres if (m := motif.match(c))), (None, ""))
+        if not grand and i != premiere and suite.startswith(" et "):  # « Calendrier et budget » : un chapitre
+            continue
+        if valeur and (trouve is None or (grand and not trouve[2])):
+            trouve = (valeur, i, grand)
+    return trouve
+
+
+def trouver_type(pg: Page, genres: list | None = None, appris: dict[str, str] | None = None) -> Champ:
+    titre = titre_de(pg) if appris else None
+    if titre and cle_titre(titre[1]) in appris:  # déjà rangé par l'utilisateur
+        return Champ(appris[cle_titre(titre[1])], 0.95, [titre[0]])
+    score, intitules = dict.fromkeys(RE_TYPE, 0.0), []
     source: dict[str, list[int]] = {t: [] for t in RE_TYPE}
     for ligne in pg.lignes:
         for i in ligne:
@@ -173,6 +230,8 @@ def trouver_type(pg: Page) -> Champ:
                     # un titre court en haut de la première page pèse davantage
                     titre = s["p"] == 0 and s["y"] < 0.45 and len(brut) < 45 and re.match(r"\W*" + t, brut)
                     score[t] += 4 if titre else 1.5
+                    if titre and t != "courrier":
+                        intitules.append(i)
                     source[t].append(i)
     if re.search(r"\bttc\b", pg.tout) and len(montants_de(pg.tout)) >= 3:
         for t in ("facture", "devis", "avoir"):
@@ -186,11 +245,16 @@ def trouver_type(pg: Page) -> Champ:
         score["facture"] += 2
     if score["avoir"] >= 4:
         score["facture"] = min(score["facture"], score["avoir"] - 2)
+    genre = genre_de(pg, genres or [])
+    if genre and (genre[2] or politesse < 2) and pg.segments[genre[1]]["h"] > 1.05 * max((pg.segments[i]["h"] for i in intitules), default=0):
+        return Champ(genre[0], 0.9, [genre[1]])
     ordre = sorted(score, key=score.get, reverse=True)
     premier, second = ordre[0], ordre[1]
     if score[premier] < 1.5:
         return Champ("autre", 0.2)
     ecart = score[premier] - score[second]
+    if premier != "courrier" and not intitules and not montants_de(pg.tout):  # un compte rendu qui cite « la facture n° 12 »
+        ecart = 0
     return Champ(premier, 0.95 if ecart >= 2.5 else 0.75 if ecart >= 1.5 else 0.5, source[premier][:1])
 
 
@@ -204,8 +268,14 @@ RE_EMISSION = (
 )
 RE_AUTRE_DATE = (
     r"(?:devis|commande|livraison|bon|demande|courrier|lettre|appel|visite|contrat|periode|prestation|intervention)"
-    r"[^.\n]{0,25}\b(?:du|le|au)\s*$|a compter du\s*$|jusqu'?au\s*$|recu le\s*$|entre le\s*$|\bau\s*$|depuis le\s*$|acompte.*$"
+    r"[^.\n]{0,25}\b(?:du|le|au)\s*$|a compter du\s*$|jusqu'?au\s*$|recu le\s*$|entre le\s*$|\bau\s*$|depuis le\s*$|\bprochaine?s? .{0,30}\ble\s*$|\bclos(?:e|es)? le\s*$|acompte.*$"
 )
+
+
+def date_citee(iso: str, segments: list[dict]) -> bool:
+    """Date qui n'est écrite que pour une échéance ou un autre document : ce n'est pas celle de ce document."""
+    contextes = [b[max(0, pos - 60) : pos] for b in (sans_accent(s["t"]).lower() for s in segments) for d, pos in dates_de(b) if d == iso]
+    return bool(contextes) and all(re.search(RE_ECHEANCE, c) or re.search(RE_AUTRE_DATE, c) for c in contextes)
 
 
 def trouver_dates(pg: Page, type_doc: str) -> tuple[Champ, Champ]:
@@ -274,6 +344,8 @@ def trouver_numero(pg: Page, type_doc: str) -> Champ:
             (rf"^\W*ref(?:erence)?\.?\s*:?\s*{RE_REF}", 0.72),
         ]
     else:
+        if type_doc not in TYPES:
+            motifs += [(rf"\b(?:commande|livraison|bon|attestation|certificat|rapport|avenant)\s*(?:n\s?[o°º]\.?|numero)+\s*:?\s*{RE_REF}", 0.85)]
         motifs += [
             (rf"\b(?:contrat|dossier|sinistre|police|client|adherent|allocataire)\s*(?:n\s?[o°º]\.?|numero|:)+\s*:?\s*{RE_REF}", 0.85),
             (rf"(?:v|n|vos|nos)\s?/?\s?ref(?:erence)?s?\.?\s*:?\s*{RE_REF}", 0.8),
@@ -379,7 +451,8 @@ RE_SOCIETE = (
 RE_PAS_EMETTEUR = (
     r"facture|devis|avoir|\bdate\b|\bpage\b|client|destinataire|livr|total|objet|echeance|^\W*le\b|madame|monsieur|@|www|"
     r"http|tel\b|telephone|siret|tva|iban|\d{5}|^\W*\d+[ ,]|\brue\b|avenue|boulevard|chemin|place |impasse|^\W*n[o°]|"
-    r"description|designation|quantite|\bref|service (?:client|contrat|commercial|compta|factur|apres)|^\W*bp\b|cedex|bon de commande|duplicata|original|copie|recommande"
+    r"description|designation|quantite|\bref|service (?:client|contrat|commercial|compta|factur|apres)|^\W*bp\b|cedex|bon de commande|duplicata|original|copie|recommande|"
+    r"^\W*(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b"
 )
 RE_BLOC_CLIENT = r"factur[ée]e? a|adresse de (?:facturation|livraison)|^\W*(?:client|destinataire|a l'attention de|livre a|adresse a)\b"
 
@@ -421,11 +494,17 @@ def trouver_emetteur(pg: Page, connus: dict[str, tuple[str, int]], mes_noms: lis
             continue
         t, brut = s["t"].strip(), sans_accent(s["t"]).lower()
         c = cle(t)
+        if c.startswith("entre ") and " et " in c and len(t) < 160:  # « Entre A, d'une part, et B » : l'autre partie du contrat
+            autres = [x for x in re.split(r",?\s+et\s+", t, maxsplit=1) if not any(m in cle(x) for m in miens)]
+            if len(autres) == 1 and len(_partie(autres[0])) > 2:
+                return Champ(_partie(autres[0]), 0.85, [i])
         if not 3 <= len(t) <= 60 or sum(ch.isalpha() for ch in t) < 3 or any(m in c for m in miens):
             continue
         if c in connus:
             return Champ(connus[c][0], 0.92, [i])
         if re.search(RE_PAS_EMETTEUR, brut) or re.search(r"\ble (?:\d\d?|1er) [a-z]+\.? (?:19|20)\d\d\b", brut):  # « Paris, le 14 décembre 2026 »
+            continue
+        if t[0].islower() and (t[-1] in ".;:" or t.count(" ") > 2) or t.count(" ") > 5 and t[-1] in ".;":  # un morceau de phrase
             continue
         note = min(s["h"] / mediane, 2.2) + (1.2 if s["y"] < 0.12 else 0.4 if s["y"] < 0.2 else 0) + (0.5 if s["x"] < 0.5 else 0)
         if re.search(RE_SOCIETE, brut):
@@ -439,7 +518,13 @@ def trouver_emetteur(pg: Page, connus: dict[str, tuple[str, int]], mes_noms: lis
     societe = re.search(RE_SOCIETE, sans_accent(pg.segments[i]["t"]).lower())
     conf = 0.45 + (0.25 if societe else 0) + (0.15 if marge > 0.8 else 0.05 if marge > 0.4 else 0) + (0.1 if note > 3.4 else 0)
     conf += 0.3 if _confirme(pg, pg.segments[i]["t"], i) else 0
-    return Champ(pg.segments[i]["t"].strip(" -|,"), min(conf, 0.92), [i])
+    return Champ(_partie(pg.segments[i]["t"]), min(conf, 0.92), [i])
+
+
+def _partie(t: str) -> str:
+    """« Entre Ascenseurs Imaginaires SAS, d'une part, » → « Ascenseurs Imaginaires SAS »."""
+    t = re.sub(r"^\W*(?:Entre|ENTRE)\s*:?\s+(?=[A-ZÀ-Ý])", "", t)
+    return re.sub(r",?\s*(?:d['’](?:une|autre) part|ci-après.*)\W*$", "", t, flags=re.I).strip(" -|,")
 
 
 def _confirme(pg: Page, nom: str, i: int) -> bool:
@@ -486,11 +571,15 @@ def trouver_objet(pg: Page) -> Champ:
 # --------------------------------------------------------------------------- synthèse
 
 
-def extraire(segments: list[dict], connus: dict[str, tuple[str, int]] | None = None, mes_noms: list[str] | None = None) -> dict[str, Champ]:
+def extraire(
+    segments: list[dict], connus: dict[str, tuple[str, int]] | None = None, mes_noms: list[str] | None = None,
+    genres: list | None = None, appris: dict[str, str] | None = None,
+) -> dict[str, Champ]:
+    """`genres` et `appris` viennent de categories.py : titres connus, et titres déjà rangés par l'utilisateur."""
     pg = Page(segments)
     if not pg.tout.strip():
         return {c: Champ() for c in CHAMPS}
-    champs: dict[str, Champ] = {"type": trouver_type(pg)}
+    champs: dict[str, Champ] = {"type": trouver_type(pg, genres, appris)}
     t = champs["type"].valeur
     champs["date_document"], champs["date_echeance"] = trouver_dates(pg, t)
     champs["emetteur"] = trouver_emetteur(pg, connus or {}, mes_noms or [])
@@ -499,7 +588,25 @@ def extraire(segments: list[dict], connus: dict[str, tuple[str, int]] | None = N
     champs.update(trouver_montants(pg) if t in ("facture", "avoir", "devis") else {c: Champ() for c in MONTANTS})
     if t not in ("facture", "devis"):
         champs["date_echeance"] = Champ()
+    if champs["objet"].valeur is None and t not in TYPES[:4] and (titre := titre_de(pg, str(champs["emetteur"].valeur or "") if champs["emetteur"].confiance >= SEUIL else "")):
+        propre = f" {cle(titre[1])} ".replace(f" {t.replace('-', ' ')} ", " ").replace(f" {cle(str(champs['numero'].valeur or ''))} ", " ")
+        if re.search(r"[a-z]{3}", propre):  # « Bon de livraison n° 12 » ne dit rien de plus que la catégorie et le numéro
+            champs["objet"] = Champ(titre[1].strip(" .:-"), 0.8, [titre[0]])
+        dates = {iso for iso, _ in dates_de(sans_accent(titre[1]).lower())}
+        if len(dates) == 1 and not date_citee(iso := dates.pop(), [segments[titre[0]]]):  # « Compte rendu de la réunion du 12 mars 2026 »
+            champs["date_document"] = Champ(iso, 0.9, [titre[0]])
     return champs
+
+
+def epurer(champs: dict[str, Champ]) -> None:
+    """Un compte rendu n'a souvent ni expéditeur ni numéro : on ne garde que ce qui est sûr, sans déranger l'utilisateur."""
+    if champs["type"].valeur in TYPES or champs["type"].valeur is None:
+        return
+    for c in ("emetteur", "numero", "date_document"):
+        if champs[c].confiance < SEUIL:
+            champs[c] = Champ()
+    for c in (*MONTANTS, "date_echeance"):
+        champs[c] = Champ()
 
 
 def coherents(ht: float | None, tva: float | None, ttc: float | None) -> bool | None:
@@ -522,8 +629,9 @@ def a_verifier(champs: dict[str, Champ]) -> list[tuple[str, str]]:
 
     if t.valeur in (None, "autre") or t.confiance < SEUIL:
         doutes.append(("type", "Le type de document n'est pas certain"))
-    douteux("date_document", "La date est introuvable", "La date n'est pas certaine")
-    douteux("emetteur", "L'expéditeur est introuvable", "L'expéditeur n'est pas certain")
+    if t.valeur in TYPES or t.valeur is None:
+        douteux("date_document", "La date est introuvable", "La date n'est pas certaine")
+        douteux("emetteur", "L'expéditeur est introuvable", "L'expéditeur n'est pas certain")
     if t.valeur in ("facture", "avoir"):
         douteux("numero", "Le numéro est introuvable", "Le numéro n'est pas certain")
     if t.valeur in ("facture", "avoir", "devis"):

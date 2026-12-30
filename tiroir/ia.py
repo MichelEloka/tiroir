@@ -302,7 +302,9 @@ class Ia:
 # --------------------------------------------------------------------------- extraction
 
 CONSIGNES = {
-    "type": "type : courrier = lettre adressée à quelqu'un, même si elle cite un montant ou une facture ; devis ; facture ; avoir ; autre = tout le reste.",
+    "type": "resume : ce qu'est ce document et à quoi il sert, en dix mots au plus.\n"  # un petit modèle nomme bien mieux ce qu'il vient de décrire
+    "type : le nom courant de ce genre de document, en un à trois mots au singulier, sans son sujet. Par exemple {categories}, ou tout autre nom qui convient mieux. "
+    "Un courrier est une lettre avec une formule de politesse, même si elle cite un montant ou une facture.",
     "date_document": "date_document : date d'émission, recopiée exactement comme elle est écrite.",
     "emetteur": "emetteur : nom de la société ou de la personne qui a envoyé le document, jamais le destinataire ni le client.",
     "numero": "numero : numéro du document, ou du contrat ou dossier pour une lettre.",
@@ -314,16 +316,18 @@ CONSIGNES = {
     "net_a_payer": "net_a_payer : somme restant à payer, recopiée avec ses centimes.",
 }
 NOMBRES = ("total_ht", "tva", "total_ttc", "net_a_payer")
+VIDES = {"null", "none", "n/a", "aucun", "aucune", "inconnu", "inconnue", "absent", "absente", "non precise", "non indique", "non mentionne", "document", ""}
 
 
 def schema(champs: list[str]) -> dict:
     props = {}
     for c in champs:
         if c == "type":
-            props[c] = {"type": "string", "enum": ["courrier", "devis", "facture", "avoir", "autre"]}
+            props["resume"] = {"type": "string", "maxLength": 90}
+            props[c] = {"type": "string", "maxLength": 40}  # libre : l'IA peut proposer une nouvelle catégorie
         else:
             props[c] = {"type": ["string", "null"]}  # un petit modèle recopie bien « 704,56 € », mais écrit 704 si on lui demande un nombre
-    return {"type": "object", "properties": props, "required": champs, "additionalProperties": False}
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
 def abreger(texte: str, maxi: int = 6000) -> str:
@@ -331,21 +335,21 @@ def abreger(texte: str, maxi: int = 6000) -> str:
     return texte if len(texte) <= maxi else f"{texte[: maxi * 2 // 3]}\n[…]\n{texte[-maxi // 3 :]}"
 
 
-def extraire(ia: Ia, texte: str, champs: list[str], mes_noms: list[str]) -> dict:
+def extraire(ia: Ia, texte: str, champs: list[str], mes_noms: list[str], categories: list[str] | None = None) -> dict:
     """Ne demande que les champs manquants : moins de mots à écrire, donc plus rapide."""
     consigne = (
         "Tu lis un document français. Remplis seulement les champs demandés. "
         "Si une information est absente ou illisible, mets null, n'invente rien.\n" + "\n".join(CONSIGNES[c] for c in champs)
-    )
+    ).replace("{categories}", ", ".join(regles.minuscule(n) for n in categories or [] if n != "Autre"))
     if mes_noms and "emetteur" in champs:
         consigne += f"\nLe destinataire est {', '.join(mes_noms)} : ce n'est jamais l'émetteur."
     messages = [{"role": "system", "content": consigne}, {"role": "user", "content": f"Document :\n{abreger(texte)}"}]
-    brut = "".join(ia.flux(messages, schema(champs), 40 + 45 * len(champs)))
+    brut = "".join(ia.flux(messages, schema(champs), 40 + 45 * len(champs) + 40 * ("type" in champs)))
     try:
         res = json.loads(brut)
     except ValueError as e:
         raise IaIndisponible("L'IA a donné une réponse illisible.") from e
-    res = {c: res.get(c) for c in champs}
+    res = {c: None if regles.sans_accent(str(res.get(c))).lower().strip(" .") in VIDES else res[c] for c in champs}
     for c in NOMBRES:
         if c in res:
             res[c] = regles.lire_montant(res[c])

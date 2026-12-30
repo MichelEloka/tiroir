@@ -1,7 +1,12 @@
-import { FileText, Mail, MessageCircle, PenLine, Receipt, StickyNote, Undo2, type LucideIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { aller } from './contexte'
-import { dateCourte, euros, moment, nomFichier, STATUTS, TYPES } from './format'
+import {
+  AtSign, BadgeCheck, Banknote, BookOpen, CalendarDays, FileText, Folder, Landmark, ListChecks, Mail, MessageCircle, NotebookPen, PenLine, Presentation, Receipt, ShoppingCart, Signature, StickyNote,
+  Table2, Truck, Undo2, UserRound, type LucideIcon,
+} from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { envoyer } from './api'
+import { aller, useTiroir } from './contexte'
+import { dateCourte, euros, moment, nomFichier, nomType, STATUTS } from './format'
 import type { Conversation, Doc, Extrait, Souvenir, Statut, TypeDoc } from './types'
 
 export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
@@ -32,9 +37,13 @@ export function Choix<T extends string>({ valeur, options, changer, nom }: { val
   )
 }
 
-const ICONES: Record<TypeDoc, LucideIcon> = { facture: Receipt, avoir: Undo2, devis: PenLine, courrier: Mail, autre: FileText }
+const ICONES: Record<string, LucideIcon> = {
+  facture: Receipt, avoir: Undo2, devis: PenLine, courrier: Mail, autre: FileText, contrat: Signature, 'bon-de-commande': ShoppingCart, 'bon-de-livraison': Truck, 'releve-de-compte': Landmark,
+  rib: Landmark, 'bulletin-de-paie': Banknote, attestation: BadgeCheck, 'compte-rendu': NotebookPen, 'mode-d-emploi': BookOpen, procedure: ListChecks, planning: CalendarDays, cv: UserRound,
+  presentation: Presentation, tableau: Table2, 'e-mail': AtSign,
+}
 export function IconeType({ type, taille = 18 }: { type: TypeDoc | null; taille?: number }) {
-  const I = ICONES[type ?? 'autre']
+  const I = ICONES[type ?? 'autre'] ?? Folder
   return <span className={`icone-type t-${type ?? 'autre'}`}><I size={taille} aria-hidden /></span>
 }
 
@@ -62,8 +71,8 @@ export function Pastille({ statut }: { statut: Statut }) {
   return <span className={`pastille s-${statut}`}>{STATUTS[statut]}</span>
 }
 
-export const titreDoc = (d: Doc) => d.emetteur ?? d.origine
-export const detailDoc = (d: Doc) => [TYPES[d.type ?? 'autre'], d.numero, d.objet].filter(Boolean).join(' · ')
+export const titreDoc = (d: Doc) => d.emetteur ?? d.objet ?? d.origine
+export const detailDoc = (d: Doc) => [nomType(d.type), d.numero, d.emetteur && d.objet].filter(Boolean).join(' · ')
 
 /** Ligne de document réutilisée partout : accueil, assistant, échéances. */
 export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; nom?: boolean }) {
@@ -123,7 +132,7 @@ export function Dialogue({ titre, fermer, actions, children }: { titre: string; 
   useEffect(() => {
     const d = ref.current!
     if (!d.open) d.showModal()
-    d.querySelector<HTMLElement>('.bouton.principal')?.focus()
+    ;(d.querySelector<HTMLElement>('input, select') ?? d.querySelector<HTMLElement>('.bouton.principal'))?.focus()
   }, [])
   return (
     <dialog ref={ref} className="dialogue" aria-labelledby={nom} onCancel={(e) => {
@@ -134,6 +143,50 @@ export function Dialogue({ titre, fermer, actions, children }: { titre: string; 
       {children}
       {actions && <div className="rangee">{actions}</div>}
     </dialog>
+  )
+}
+
+/** Demande un nom. Affichée hors de la page : la touche Entrée ne valide pas le formulaire qui l'a ouverte. */
+export function DemanderNom({ titre, valeur = '', bouton, valider, fermer }: { titre: string; valeur?: string; bouton: string; valider: (nom: string) => Promise<unknown>; fermer: () => void }) {
+  const [nom, setNom] = useState(valeur)
+  const soumettre = (e: FormEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (nom.trim()) void valider(nom.trim())
+  }
+  return createPortal(
+    <Dialogue titre={titre} fermer={fermer}>
+      <form className="demander-nom" onSubmit={soumettre}>
+        <input aria-label="Nom" placeholder="Par exemple : Bail commercial" value={nom} maxLength={40} onChange={(e) => setNom(e.target.value)} />
+        <div className="rangee">
+          <Bouton genre="principal" type="submit" disabled={!nom.trim() || nom.trim() === valeur}>{bouton}</Bouton>
+          <Bouton genre="discret" onClick={fermer}>Annuler</Bouton>
+        </div>
+      </form>
+    </Dialogue>,
+    document.body,
+  )
+}
+
+/** Liste des catégories, avec la possibilité d'en créer une au passage. */
+export function ChoixCategorie({ valeur, changer, nom, vide }: { valeur: TypeDoc | ''; changer: (t: TypeDoc) => void; nom: string; vide?: string }) {
+  const { etat, relire, tenter } = useTiroir()
+  const [nouvelle, setNouvelle] = useState(false)
+  const creer = (n: string) => tenter(async () => {
+    const { cle } = await envoyer<{ cle: string }>('/api/categories', { nom: n })
+    await relire()
+    setNouvelle(false)
+    changer(cle)
+  })
+  return (
+    <>
+      <select aria-label={nom} value={valeur} onChange={(e) => (e.target.value === '+' ? setNouvelle(true) : changer(e.target.value))}>
+        {vide !== undefined && <option value="">{vide}</option>}
+        {etat.categories.map((c) => <option key={c.cle} value={c.cle}>{c.nom}</option>)}
+        <option value="+">Nouvelle catégorie…</option>
+      </select>
+      {nouvelle && <DemanderNom titre="Nouvelle catégorie" bouton="Créer" valider={creer} fermer={() => setNouvelle(false)} />}
+    </>
   )
 }
 

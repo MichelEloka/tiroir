@@ -15,9 +15,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, assistant, catalogue, nommage, regles, systeme, tableau, tableur
+from . import __version__, assistant, catalogue, messagerie, nommage, regles, regles_nom, systeme, tableau, tableur
+from .base import maintenant
 from .telechargement import Refuse
-from .traitement import COURRIEL, EXTENSIONS, Tiroir
+from .traitement import Tiroir
 
 WEB = Path(__file__).with_name("web")
 MAX_IMPORT = 60 * 1024 * 1024
@@ -83,7 +84,7 @@ class Actions:
             "compte": {"verifier": n.get("verifier", 0) + n.get("erreur", 0), "classe": n.get("classe", 0), "doublon": n.get("doublon", 0),
                        "file": sum(n.get(s, 0) for s in ("attente", "lecture", "attente_ia", "ia"))},
             "en_cours": en_cours, "passages": t.passages.etat(), "ia": ia, "modeles_dossier": str(t.dossier / "modeles"), "telechargement": t.telechargement.etat(),
-            "maj": t.maj.etat(), "nouveautes": t.maj.nouveautes(),
+            "maj": t.maj.etat(), "nouveautes": t.maj.nouveautes(), "categories": list(b.categories.toutes().values()), "messagerie": t.messagerie.etat(),
             "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
             "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
             "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
@@ -138,14 +139,12 @@ class Actions:
         d["journal"] = self.t.base.lire("SELECT quand, action FROM journal WHERE document=? ORDER BY id DESC LIMIT 12", d["id"])
         d["original_present"] = Path(d["chemin"]).exists()
         d["conversations"] = self.t.passages.conversations.lister(document=d["id"], limite=6)
-        r = self.t.base.reglages()
-        d["nom_propose"] = nommage.nom_fichier(d, r["modele"], Path(d["origine"]).suffix, d["origine"])
-        d["dossier_propose"] = str(nommage.sous_dossier(d, r["modele"]))
+        d["mail"] = self.t.base.un("SELECT nom, adresse, objet, date FROM courriels WHERE id=?", d["courriel"])
+        d["regle_nom"] = next((x["nom"] for x in self.t.base.reglages()["regles"] if x["id"] == d["regle"]), None)
         d.pop("empreinte")
         return d
 
-    @staticmethod
-    def _champs(corps: dict) -> dict:
+    def _champs(self, corps: dict) -> dict:
         res = {}
         for c, v in corps.items():
             if c not in regles.CHAMPS:
@@ -153,8 +152,8 @@ class Actions:
             if v in (None, ""):
                 res[c] = None
             elif c == "type":
-                if v not in regles.TYPES:
-                    raise Refus(400, "Type de document inconnu.")
+                if v not in self.t.base.categories.toutes():
+                    raise Refus(400, "Cette catégorie n'existe plus.")
                 res[c] = v
             elif c.startswith("date_"):
                 try:
@@ -168,7 +167,7 @@ class Actions:
             else:
                 res[c] = str(v).strip()[:200]
         if "type" in res and not res["type"]:
-            raise Refus(400, "Choisissez un type de document.")
+            raise Refus(400, "Choisissez une catégorie.")
         return res
 
     def valider(self, req, ident) -> dict:
@@ -223,7 +222,7 @@ class Actions:
         systeme.montrer(self._fichier(ident))
         return {}
 
-    def telecharger(self, req, ident) -> Fichier:
+    def fichier(self, req, ident) -> Fichier:
         f = self._fichier(ident)
         return Fichier(f, f.name)
 
@@ -233,23 +232,142 @@ class Actions:
     def exporter(self, req) -> Donnees:
         docs = tableau.lister(self.t.base, {"tri": "date", **self._filtres(req.q)}, 100_000)["documents"]
         return Donnees(
-            tableur.exporter(docs), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"Tiroir_{date.today().isoformat()}.xlsx"
+            tableur.exporter(docs, {c: x["nom"] for c, x in self.t.base.categories.toutes().items()}), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"Tiroir_{date.today().isoformat()}.xlsx"
         )
 
     def importer(self, req) -> dict:
         nom = Path(req.q.get("nom", "").replace("\\", "/")).name
-        if Path(nom).suffix.lower() not in EXTENSIONS | {COURRIEL}:
-            raise Refus(415, f"« {nom} » : ce format n'est pas pris en charge. Utilisez un PDF, une image ou un e-mail .eml.")
+        if not self.t.recevable(nom, self.t.base.reglages()):
+            raise Refus(415, f"« {nom} » : Tiroir ne sait pas lire ce format. Une règle (Réglages > Règles) peut quand même le renommer et le ranger.")
         donnees = req.corps(MAX_IMPORT)
         if not donnees:
             raise Refus(400, f"« {nom} » est vide.")
         source = "assistant" if req.q.get("source") == "assistant" else "depot"
         modifie = req.q.get("modifie", "")
         chemin = self.t.deposer(nom, donnees, int(modifie) / 1000 if modifie.isdecimal() else None)
-        idents = self.t.recevoir(chemin, source, nom)
+        return {"documents": self.t.recevoir(chemin, source, nom)}
+
+    # ---- catégories
+
+    def _choisis(self, corps: dict) -> list[int]:
+        idents = [int(i) for i in corps.get("documents") or []][:1000]
         if not idents:
-            raise Refus(415, f"« {nom} » ne contient aucune pièce jointe utilisable.")
-        return {"documents": idents}
+            raise Refus(400, "Choisissez au moins un document.")
+        occupes = self.t.base.un(f"SELECT COUNT(*) n FROM documents WHERE statut IN ('lecture','ia') AND id IN ({','.join('?' * len(idents))})", *idents)
+        if occupes["n"]:
+            raise Refus(409, "Un de ces documents est en cours de lecture. Réessayez dans un instant.")
+        return idents
+
+    def deplacer(self, req) -> dict:
+        """Vers une catégorie existante, ou une nouvelle créée au passage."""
+        c = req.json()
+        idents, categories = self._choisis(c), self.t.base.categories
+        try:
+            vers = categories.creer(c["nouvelle"]) if c.get("nouvelle") else c.get("type")
+        except ValueError as e:
+            raise Refus(400, str(e)) from None
+        if vers not in categories.toutes():
+            raise Refus(400, "Cette catégorie n'existe plus.")
+        try:
+            return {**self.t.deplacer(idents, vers), "type": vers}
+        except FileNotFoundError:
+            raise Refus(409, "Un fichier d'origine a été déplacé : sa copie n'a pas pu être faite.") from None
+        except OSError as e:
+            raise Refus(409, f"Le dossier de sortie est inaccessible ({e.strerror}).") from None
+
+    def oublier(self, req) -> dict:
+        idents = self._choisis(req.json())
+        for i in idents:
+            if self.t.base.document(i):
+                self.t.oublier(i)
+        return {"oublies": len(idents)}
+
+    def creer_categorie(self, req) -> dict:
+        try:
+            cle = self.t.base.categories.creer(str(req.json().get("nom") or ""))
+        except ValueError as e:
+            raise Refus(400, str(e)) from None
+        self.t.prevenir()
+        return {"cle": cle}
+
+    def changer_categorie(self, req, cle) -> dict:
+        """Avec POST : un nouveau nom. Avec DELETE : ses documents vont dans la catégorie « vers »."""
+        try:
+            n = self.t.changer_categorie(cle, req.q.get("vers", "autre")) if req.command == "DELETE" else self.t.changer_categorie(cle, None, str(req.json().get("nom") or ""))
+        except ValueError as e:
+            raise Refus(400, str(e)) from None
+        return {"documents": n}
+
+    # ---- règles de nom
+
+    def _regles(self, regles_: object) -> list[dict]:
+        try:
+            return regles_nom.verifier(regles_, self.t.base.categories.toutes())
+        except (ValueError, TypeError, AttributeError) as e:
+            raise Refus(400, str(e) if isinstance(e, ValueError) else "Règle illisible.") from None
+
+    def regles(self, req) -> dict:
+        nouvelles, r = self._regles(req.json().get("regles")), self.t.base.reglages()
+        avant, passages = {x["id"]: x["frequence"] for x in r["regles"]}, dict(r["passages"])
+        for x in nouvelles:
+            if x["frequence"] and x["frequence"] != avant.get(x["id"]):  # « chaque lundi » commence lundi, pas tout de suite
+                passages[str(x["id"])] = maintenant()
+        self.t.base.regler(regles=nouvelles, passages=passages)
+        self.t.recalculer()
+        return {"regles": nouvelles}
+
+    def essayer_regle(self, req) -> dict:
+        """Ce que la règle ferait, sans rien toucher : fichiers qui attendent et documents déjà rangés."""
+        regle, r = {**self._regles([req.json().get("regle")])[0], "actif": True}, self.t.base.reglages()
+        seule = {**r, "regles": [regle]}
+        attente = [f for f, _ in self.t._non_vus(seule) if regles_nom.sur_fichier(regle) and regles_nom.pour_fichier([regle], f.name)] if r["pret"] and Path(r["entree"]).is_dir() else []
+        ranges = [d for d in self.t.base.lire("SELECT * FROM documents WHERE statut='classe' ORDER BY id DESC LIMIT 5000") if regles_nom.convient(regle, d)]
+        exemples = []
+        for d in ranges[:3]:
+            nom, dossier, _ = self.t.nommer({**d, "type": regle["categorie"] or d["type"]}, {**seule, "regles": [regle]})
+            exemples.append({"avant": d["origine"], "nom": nom, "dossier": str(dossier)})
+        return {"attente": len(attente), "fichiers": [f.name for f in attente[:3]], "ranges": len(ranges), "exemples": exemples}
+
+    def appliquer_regle(self, req, ident) -> dict:
+        regle = next((x for x in self.t.base.reglages()["regles"] if x["id"] == int(ident)), None)
+        if not regle:
+            raise Refus(404, "Cette règle n'existe plus.")
+        ids = [d["id"] for d in self.t.base.lire("SELECT id, origine, type, emetteur, texte FROM documents WHERE statut='classe'") if regles_nom.convient(regle, d)]
+        if regle["categorie"]:
+            self.t.deplacer(ids, regle["categorie"])
+        self.t.appliquer_regles(ids)
+        return {"documents": len(ids)}
+
+    # ---- messagerie
+
+    def messagerie(self, req) -> dict:
+        r = self.t.base.reglages()
+        if req.command == "PUT":
+            corps, c = req.json(), r["messagerie"]
+            if set(corps) - set(c):
+                raise Refus(400, "Réglage de messagerie inconnu.")
+            nouveau = {**c, **corps}
+            try:
+                nouveau["filtres"] = messagerie.verifier_filtres(nouveau["filtres"])
+                nouveau["frequence"] = regles_nom.verifier_frequence(nouveau["frequence"])
+            except ValueError as e:
+                raise Refus(400, str(e)) from None
+            for x in ("actif", "tous", "texte"):
+                nouveau[x] = nouveau[x] is True
+            nouveau["remonter"] = max(1, min(int(nouveau["remonter"]), 366))
+            if nouveau["actif"] and nouveau["client"] not in [x["id"] for x in messagerie.clients() if x["utilisable"]]:
+                raise Refus(400, "Cette messagerie n'est pas sur cet ordinateur.")
+            self.t.base.regler(messagerie=nouveau)
+            if any(nouveau[x] != c[x] for x in ("actif", "client", "filtres", "tous", "texte", "remonter")):
+                self.t.messagerie.reprendre()
+            self.t.recalculer()
+        return {"clients": messagerie.clients(), "reglages": self.t.base.reglages()["messagerie"], "etat": self.t.messagerie.etat()}
+
+    def relever(self, req) -> dict:
+        if not self.t.base.reglages()["messagerie"]["actif"]:
+            raise Refus(409, "La messagerie n'est pas reliée.")
+        self.t.messagerie.relever()
+        return self.etat(req)
 
     # ---- pilotage
 
@@ -261,6 +379,8 @@ class Actions:
 
     def analyser(self, req) -> dict:
         self.t.analyser_maintenant()
+        if self.t.base.reglages()["messagerie"]["actif"]:
+            self.t.messagerie.relever()
         return {}
 
     def reglages(self, req) -> dict:
@@ -276,16 +396,10 @@ class Actions:
             nouveau["maj"] = {**r["maj"], "auto": corps["maj"].get("auto") is True}
         if "entree" in corps or "sortie" in corps:
             self._verifier_dossiers(nouveau["entree"], nouveau["sortie"])
-        f = nouveau["frequence"]
-        if f.get("mode") not in ("continu", "heure", "jour", "semaine", "manuel") or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", f.get("heure", "")):
-            raise Refus(400, "Cette fréquence n'est pas valide.")
-        m = nouveau["modele"]
-        if not m.get("elements") or any(e not in nommage.ELEMENTS and not str(e).startswith("texte:") for e in m["elements"]):
-            raise Refus(400, "Le nom doit contenir au moins un élément.")
-        if m.get("separateur") not in ("_", "-", " ", " - ") or m.get("espaces") not in ("-", " ", "_") or m.get("format_date") not in nommage.FORMATS_DATE:
-            raise Refus(400, "Ce modèle de nom n'est pas valide.")
-        if any(d not in nommage.DOSSIERS for d in m.get("dossiers", [])):
-            raise Refus(400, "Ce rangement n'est pas valide.")
+        try:
+            nouveau["frequence"], nouveau["modele"] = regles_nom.verifier_frequence(nouveau["frequence"]), regles_nom.verifier_modele(nouveau["modele"])
+        except ValueError as e:
+            raise Refus(400, str(e)) from None
         nouveau["coeurs"] = max(0, min(int(nouveau["coeurs"]), systeme.psutil.cpu_count() or 1))
         nouveau["alerte_jours"] = max(1, min(int(nouveau["alerte_jours"]), 60))
         nouveau["mes_noms"] = [str(n).strip()[:80] for n in nouveau["mes_noms"] if str(n).strip()][:10]
@@ -315,10 +429,15 @@ class Actions:
             "objet": "Entretien chaudière", "total_ttc": 248.4, "date_echeance": "2027-01-14",
         }
         c = req.json()
-        m = {**self.t.base.reglages()["modele"], **(c.get("modele") or {})}
-        valeurs = {**dict.fromkeys(regles.CHAMPS), **self._champs(c["champs"])} if c.get("champs") else exemple
+        if c.get("document"):  # fiche en cours de correction : les règles de l'utilisateur comptent aussi
+            d = {**self._doc(c["document"]), **self._champs(c.get("champs") or {})}
+            nom, dossier, regle = self.t.nommer(d)
+            return {"nom": nom, "dossier": str(dossier), "regle": regle["nom"] if regle and regle["modele"] else None}
+        m, categories = {**self.t.base.reglages()["modele"], **(c.get("modele") or {})}, self.t.base.categories.toutes()
         origine = str(c.get("origine") or "scan_0042.pdf")
-        return {"nom": nommage.nom_fichier(valeurs, m, Path(origine).suffix, origine), "dossier": str(nommage.sous_dossier(valeurs, m))}
+        if c.get("type") in categories and c["type"] != "facture":
+            exemple = {"type": c["type"], "date_document": "2026-12-15", "emetteur": "Société Exemple", "numero": None, "objet": "Réunion du comité", "total_ttc": None, "date_echeance": None}
+        return {"nom": nommage.nom_fichier(exemple, m, Path(origine).suffix, origine, categories), "dossier": str(nommage.sous_dossier(exemple, m, categories))}
 
     def parcourir(self, req) -> dict:
         c = req.json()
@@ -486,7 +605,8 @@ class Actions:
         """Sans passage programmé ni travail en cours, rien ne justifie de rester en mémoire."""
         file = self.t.base.un("SELECT COUNT(*) n FROM documents WHERE statut IN ('attente','lecture','attente_ia','ia')")["n"]
         r = self.t.base.reglages()
-        reste = r["pret"] and (r["frequence"]["mode"] != "manuel" or file > 0)
+        programmes = [r["frequence"], *(x["frequence"] for x in r["regles"] if x["actif"] and x["frequence"]), *([r["messagerie"]["frequence"]] if r["messagerie"]["actif"] else [])]
+        reste = r["pret"] and (file > 0 or any(f["mode"] != "manuel" for f in programmes))
         if not reste:
             self.quitter(req)
         return {"reste": reste}
@@ -499,8 +619,12 @@ ROUTES = [
     ("POST", r"/api/documents/(\d+)/valider", "valider"), ("POST", r"/api/documents/(\d+)/suivi", "suivi"),
     ("POST", r"/api/documents/(\d+)/annuler", "annuler"), ("POST", r"/api/documents/(\d+)/ignorer", "ignorer"),
     ("POST", r"/api/documents/(\d+)/relancer", "relancer"), ("POST", r"/api/documents/(\d+)/ouvrir", "ouvrir"),
-    ("POST", r"/api/documents/(\d+)/montrer", "montrer"), ("GET", r"/api/documents/(\d+)/fichier", "telecharger"),
+    ("POST", r"/api/documents/(\d+)/montrer", "montrer"), ("GET", r"/api/documents/(\d+)/fichier", "fichier"),
     ("GET", r"/api/documents/(\d+)/apercu/(\d+)", "apercu"), ("GET", r"/api/export\.xlsx", "exporter"),
+    ("POST", r"/api/documents/deplacer", "deplacer"), ("POST", r"/api/documents/oublier", "oublier"),
+    ("POST", r"/api/categories", "creer_categorie"), ("POST", r"/api/categories/([\w-]+)", "changer_categorie"), ("DELETE", r"/api/categories/([\w-]+)", "changer_categorie"),
+    ("PUT", r"/api/regles", "regles"), ("POST", r"/api/regles/essai", "essayer_regle"), ("POST", r"/api/regles/(\d+)/appliquer", "appliquer_regle"),
+    ("GET", r"/api/messagerie", "messagerie"), ("PUT", r"/api/messagerie", "messagerie"), ("POST", r"/api/messagerie/relever", "relever"),
     ("POST", r"/api/import", "importer"), ("GET", r"/api/tableau", "tableau"), ("POST", r"/api/analyser", "analyser"),
     ("PUT", r"/api/reglages", "reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
     ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), ("GET", r"/api/demarrage", "demarrage"), ("POST", r"/api/demarrage", "demarrage"),

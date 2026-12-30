@@ -31,11 +31,11 @@ def _cellule(ref: str, v: object, cle: str) -> str:
     return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(str(v))}</t></is></c>'
 
 
-def exporter(documents: list[dict]) -> bytes:
+def exporter(documents: list[dict], categories: dict[str, str] | None = None) -> bytes:
     lettres = [chr(65 + i) for i in range(len(COLONNES))]
     lignes = ['<row r="1">' + "".join(f'<c r="{a}1" t="inlineStr" s="1"><is><t>{t}</t></is></c>' for a, (t, _, _) in zip(lettres, COLONNES)) + "</row>"]
     for n, d in enumerate(documents, 2):
-        d = {**d, "type": (d["type"] or "").capitalize(), "suivi": SUIVIS.get(d["suivi"], "")}
+        d = {**d, "type": (categories or {}).get(d["type"]) or (d["type"] or "").capitalize(), "suivi": SUIVIS.get(d["suivi"], "")}
         lignes.append(f'<row r="{n}">' + "".join(_cellule(f"{a}{n}", d[c], c) for a, (_, c, _) in zip(lettres, COLONNES)) + "</row>")
     cols = "".join(f'<col min="{i}" max="{i}" width="{l}" customWidth="1"/>' for i, (_, _, l) in enumerate(COLONNES, 1))
     feuille = (

@@ -147,7 +147,9 @@ def qualite(modele: Path, coeurs: int, cas: dict, carte: str) -> dict:
             res["absentes"].append({"q": q, "r": r, "juste": bool(REFUS.search(plat(r))), "ia": bool(m)})
         for nom, texte, attendu in cas["champs"]:
             try:
-                lu = mod_ia.extraire(b.ia, texte, list(attendu), ["Société Modèle"])
+                lu = mod_ia.extraire(b.ia, texte, list(attendu), ["Société Modèle"], [c["nom"] for c in b.t.base.categories.toutes().values()])
+                if "type" in lu:
+                    lu["type"] = b.t.base.categories.adopter(lu["type"])
             except mod_ia.IaIndisponible as e:
                 lu = {"erreur": str(e)}
             faux = {}

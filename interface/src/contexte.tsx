@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, envoyer, Erreur, parametres } from './api'
+import { retenirCategories } from './format'
 import type { Etat } from './types'
 
 interface Avis { id: number; texte: string; genre: 'bien' | 'erreur' }
@@ -16,6 +17,7 @@ const Ctx = createContext<Contexte | null>(null)
 export const useTiroir = () => use(Ctx)!
 
 export function Fournisseur({ etat, version, relire, children }: { etat: Etat; version: number; relire: () => Promise<void>; children: ReactNode }) {
+  retenirCategories(etat.categories) // avant l'affichage des pages, qui s'en servent toutes
   const [avis, setAvis] = useState<Avis[]>([])
   const suivant = useRef(1)
   const avertir = useCallback((texte: string, genre: Avis['genre'] = 'bien') => {

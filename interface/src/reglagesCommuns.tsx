@@ -32,7 +32,12 @@ export function ChoixDossier({ nom, aide, valeur, changer, nuage }: { nom: strin
 }
 
 const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche']
-export function ChoixFrequence({ valeur, changer }: { valeur: Frequence; changer: (f: Frequence) => void }) {
+const AIDES = {
+  dossier: ['Tiroir regarde le dossier chaque minute.', 'Tiroir n’analyse le dossier que si vous cliquez sur « Analyser maintenant », et se ferme avec sa fenêtre.'],
+  regle: ['Ces fichiers sont pris dès leur arrivée, à la minute près.', 'Ces fichiers attendent que vous cliquiez sur « Analyser maintenant ».'],
+  messagerie: ['Tiroir regarde la messagerie chaque minute.', 'Tiroir ne lit la messagerie que si vous cliquez sur « Lire maintenant ».'],
+}
+export function ChoixFrequence({ valeur, changer, quoi = 'dossier' }: { valeur: Frequence; changer: (f: Frequence) => void; quoi?: keyof typeof AIDES }) {
   return (
     <div className="frequence">
       <Choix nom="Fréquence" valeur={valeur.mode} changer={(mode) => changer({ ...valeur, mode })} options={[
@@ -47,8 +52,8 @@ export function ChoixFrequence({ valeur, changer }: { valeur: Frequence; changer
         </div>
       )}
       <p className="discret">
-        {valeur.mode === 'continu' ? 'Tiroir regarde le dossier chaque minute.'
-          : valeur.mode === 'manuel' ? 'Tiroir n’analyse le dossier que si vous cliquez sur « Analyser maintenant », et se ferme avec sa fenêtre.'
+        {valeur.mode === 'continu' ? AIDES[quoi][0]
+          : valeur.mode === 'manuel' ? AIDES[quoi][1]
             : 'Si l’ordinateur est éteint à ce moment-là, Tiroir rattrape le passage à son prochain démarrage.'}
       </p>
     </div>

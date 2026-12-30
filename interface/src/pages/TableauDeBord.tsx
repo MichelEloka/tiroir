@@ -2,12 +2,21 @@ import { useState } from 'react'
 import { useLecture } from '../api'
 import { Choix, LigneDoc, Page, Vide } from '../composants'
 import { useTiroir } from '../contexte'
-import { dateCourte, echeance, euros, joursAvant, mois, pluriel, TYPES_PLURIEL } from '../format'
-import { Barres, Carte, Colonnes, Repartition } from '../graphiques'
+import { dateCourte, echeance, euros, joursAvant, mois, nomsType, pluriel } from '../format'
+import { Barres, Carte, Colonnes } from '../graphiques'
 import type { Tableau } from '../types'
 
 type Periode = 'mois' | 'trimestre' | 'annee' | 'douze'
 const PERIODES: [Periode, string][] = [['mois', 'Ce mois-ci'], ['trimestre', '90 jours'], ['annee', 'Cette année'], ['douze', '12 mois']]
+
+const BARRES = 6
+/** Les catégories les plus remplies ; les plus petites sont regroupées. */
+export function parCategorie(types: Tableau['types']) {
+  const l = types.map((x) => ({ nom: nomsType(x.type), montant: x.n })).sort((a, b) => b.montant - a.montant)
+  if (l.length <= BARRES) return l
+  const reste = l.slice(BARRES - 1)
+  return [...l.slice(0, BARRES - 1), { nom: `${reste.length} autres catégories`, montant: reste.reduce((s, x) => s + x.montant, 0), gris: true }]
+}
 
 export function TableauDeBord() {
   const { version } = useTiroir()
@@ -57,8 +66,8 @@ export function TableauDeBord() {
               ...(autres.n ? [{ nom: `${pluriel(autres.n, 'autre')}`, montant: autres.montant, detail: 'regroupés', gris: true }] : []),
             ]} />
           </Carte>
-          <Carte titre="Types de documents" vide={t.types.length ? undefined : 'Aucun document.'} tableau={t.types.map((x) => [TYPES_PLURIEL[x.type], String(x.n)])}>
-            <Repartition types={t.types} />
+          <Carte titre="Types de documents" vide={t.types.length ? undefined : 'Aucun document.'} tableau={t.types.map((x) => [nomsType(x.type), String(x.n)])}>
+            <Barres ecrire={String} lignes={parCategorie(t.types)} />
           </Carte>
           <section className="carte">
             <header><h2>Factures à échéance</h2></header>

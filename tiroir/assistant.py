@@ -18,12 +18,12 @@ from . import tableau
 from .base import LEGERES, Base, maintenant
 from .ia import Ia, IaIndisponible, abreger
 from .regles import MOIS, cle, sans_accent
+from .textes import FORMATS
 
 NOMS_MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 MOTS_TYPES = {"facture": "facture", "factures": "facture", "avoir": "avoir", "avoirs": "avoir", "devis": "devis",
               "courrier": "courrier", "courriers": "courrier", "lettre": "courrier", "lettres": "courrier"}
-PLURIELS = {"facture": ("facture", "factures", "f"), "avoir": ("avoir", "avoirs", "m"), "devis": ("devis", "devis", "m"),
-            "courrier": ("courrier", "courriers", "m"), None: ("document", "documents", "m"), "autre": ("document", "documents", "m")}
+DOCUMENT = {"nom": "document", "pluriel": "documents", "genre": "m"}
 VIDES = set(
     "a ai as au aux avec avez avons c ce ces cet cette chez combien d dans de depuis des dis donne dois doit du elle elles en encore est et etait eu "
     "fait faire il ils j je l la le les liste lister lui m ma me mes moi moment mon montre montrer n ne nos notre nous on ont ou par pas peux peut plus pour "
@@ -38,7 +38,7 @@ BOUCLE = re.compile(r"(.{12,190}?)\s*\1\s*\1$", re.DOTALL)
 DOCUMENTS, BUDGET = 5, 4000  # au plus par réponse ; le budget est en lettres, pour rester rapide sans carte graphique
 
 
-EXTENSIONS = "pdf|png|jpe?g|tiff?|bmp|webp"
+EXTENSIONS = "|".join(sorted((e[1:] for e in {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", *FORMATS}), key=len, reverse=True))
 # « Quand ai-je reçu… », « Où est rangé… », « Quel est le nom du fichier… » : la réponse est dans la base, au mot et à la minute près.
 DEMANDE_SOURCE = re.compile(
     r" (?:quand|heure|quel jour|quelle date) .*(?:recue?s?|arrivee?s?|scannee?s?|numerisee?s?|ajoutee?s?|importee?s?|classee?s?|rangee?s?) "
@@ -68,8 +68,13 @@ def _fin_mois(a: int, m: int) -> str:
     return date(a, m, calendar.monthrange(a, m)[1]).isoformat()
 
 
-def comprendre(question: str, emetteurs: list[str], jour: date | None = None) -> dict:
-    """Repère type, période, expéditeur et état. `reste` contient les mots non compris."""
+def minuscule(nom: str) -> str:
+    """« Relevé de compte » dans une phrase : « relevé de compte ». Un sigle garde ses majuscules."""
+    return nom if nom[:2].isupper() else nom[:1].lower() + nom[1:]
+
+
+def comprendre(question: str, emetteurs: list[str], jour: date | None = None, categories: dict | None = None) -> dict:
+    """Repère type, période, expéditeur et état. `reste` contient les mots non compris. `categories` : celles ajoutées par Tiroir ou l'utilisateur."""
     j = jour or date.today()
     q = f" {cle(question)} "
     f: dict = {}
@@ -82,6 +87,11 @@ def comprendre(question: str, emetteurs: list[str], jour: date | None = None) ->
             q = q[: m.start()] + " " + q[m.end() :]
         return m
 
+    # « combien de bulletins de paie », « le dernier contrat » : le nom le plus long d'abord
+    for nom, c in sorted(((cle(n), c) for c, x in (categories or {}).items() if c not in MOTS_TYPES.values() and c != "autre" for n in (x["nom"], x["pluriel"])), key=lambda x: -len(x[0])):
+        if m := prendre(re.escape(nom)):
+            f["type"] = c
+            break
     for e in sorted(emetteurs, key=len, reverse=True):
         c = cle(e)
         if c and f" {c} " in q:
@@ -198,9 +208,8 @@ def comprendre(question: str, emetteurs: list[str], jour: date | None = None) ->
     combien = prendre("combien(?: de| d)?|nombre(?: de| d)?")
     lister = prendre("montre\\w*|affiche\\w*|liste\\w*|quel(?:le|s|les)?|cherche\\w*|trouve\\w*|voir")
     for mot in q.split():
-        if mot in MOTS_TYPES:
+        if mot in MOTS_TYPES and "type" not in f:
             f["type"] = MOTS_TYPES[mot]
-            break
     if "type" not in f and (f.get("retard") or f.get("suivi") in ("a_payer", "payee")):
         f["type"] = "facture"
         suppose |= {"type", "suivi", "retard"}
@@ -243,10 +252,12 @@ def moment(iso: str | None) -> str:
     return f"{jolie_date(iso[:10])}" + (f" à {int(iso[11:13])} h {iso[14:16]}" if len(iso) > 10 else "") if iso else ""
 
 
-def provenance(d: dict, racine: str = "") -> str:
+def provenance(d: dict, racine: str = "", mail: dict | None = None) -> str:
     """D'où vient un document : écrit par le code à partir de la base, donc exact."""
     nom = Path(d["sortie"]).name if d["sortie"] else d["origine"]
     res = [f"reçu le {moment(d['recu'])}{' par e-mail' if d['source'] == 'e-mail' else ''}"]
+    if mail:
+        res[0] += f" de {mail['nom'] or mail['adresse'] or 'un expéditeur inconnu'}" + (f", envoyé le {moment(mail['date'])}" if mail["date"] else "") + (f", objet « {mail['objet']} »" if mail["objet"] else "")
     if d["date_fichier"]:
         res.append(f"fichier créé le {moment(d['date_fichier'])}")
     if nom != d["origine"]:
@@ -261,11 +272,16 @@ def provenance(d: dict, racine: str = "") -> str:
     return f"« {nom} » : " + ", ".join(res) + "."
 
 
+def courriel(base: Base, d: dict) -> dict | None:
+    return base.un("SELECT nom, adresse, objet, date FROM courriels WHERE id=?", d["courriel"]) if d["courriel"] else None
+
+
 def repondre_par_calcul(base: Base, c: dict) -> tuple[str, list[dict]]:
     f = dict(c["filtres"])
     res = tableau.lister(base, {**f, "tri": "date"}, limite=6)
     n, somme = res["total"], res["somme"]
-    un, plusieurs, genre = PLURIELS[f.get("type")]
+    nom = base.categories.toutes().get(f.get("type") if f.get("type") != "autre" else "", DOCUMENT)
+    un, plusieurs, genre = minuscule(nom["nom"]), minuscule(nom["pluriel"]), nom["genre"]
     e = "e" if genre == "f" else ""
     s = "s" if n > 1 else ""
     etat = {"a_payer": " à payer", "payee": f" payé{e}{s}", "en_attente": " en attente"}.get(f.get("suivi"), "")
@@ -310,13 +326,13 @@ SYSTEME = (
 )
 
 
-def _fiche(d: dict) -> str:
-    morceaux = [d["type"] or "document", d["emetteur"], d["numero"], d["date_document"] and f"daté du {jolie_date(d['date_document'])}", d["objet"]]
+def _fiche(base: Base, d: dict) -> str:
+    morceaux = [minuscule(base.categories.toutes().get(d["type"] if d["type"] != "autre" else "", DOCUMENT)["nom"]), d["emetteur"], d["numero"], d["date_document"] and f"daté du {jolie_date(d['date_document'])}", d["objet"]]
     if d["total_ttc"] is not None:
         morceaux.append(f"{euros(d['total_ttc'])} TTC")
     if d["date_echeance"]:
         morceaux.append(f"échéance {jolie_date(d['date_echeance'])}")
-    return " ; ".join(str(m) for m in morceaux if m) + f"\nFichier {provenance(d)}"
+    return " ; ".join(str(m) for m in morceaux if m) + f"\nFichier {provenance(d, mail=courriel(base, d))}"
 
 
 def _par_mots(base: Base, c: dict) -> tuple[list[dict], bool]:
@@ -366,7 +382,7 @@ def extraits_pour_ia(base: Base, sources: list[dict], retenus: list[dict]) -> st
             corps = "\n".join(f"[page {p['page'] + 1}] {p['texte']}" for p in siens)
         else:
             corps = abreger(base.un("SELECT texte FROM documents WHERE id=?", s["id"])["texte"], BUDGET // len(sources))
-        res.append(f"### {_fiche(s)}\n{corps}")
+        res.append(f"### {_fiche(base, s)}\n{corps}")
     return "\n\n".join(res)
 
 
@@ -384,7 +400,7 @@ def repondre_par_source(base: Base, passages, question: str, c: dict, cites: lis
     if not docs:
         return "Je n'ai rien trouvé à ce sujet dans vos documents. Essayez avec un nom de fichier, un expéditeur ou un mois.", []
     racine = base.reglages()["sortie"]
-    lignes = [provenance(d, racine) for d in docs]
+    lignes = [provenance(d, racine, courriel(base, d)) for d in docs]
     debut = "" if sur else "Je n'ai rien trouvé de sûr. Voici ce qui s'en rapproche le plus.\n"
     return debut + (lignes[0] if len(lignes) == 1 else "\n".join(f"- {x}" for x in lignes)), docs
 
@@ -437,7 +453,7 @@ def repondre(base: Base, ia: Ia, passages, question: str, joints: list[int], con
     conversation = passages.conversations.ouvrir(conversation, question)
     yield {"conversation": conversation}
     emetteurs = [r["emetteur"] for r in base.lire("SELECT DISTINCT emetteur FROM documents WHERE emetteur IS NOT NULL AND statut<>'ignore'")]
-    c = comprendre(question, emetteurs)
+    c = comprendre(question, emetteurs, categories=base.categories.toutes())
     avant = base.lire("SELECT id, role, contenu FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 2", conversation)[::-1]
     message = base.ecrire("INSERT INTO messages(role,contenu,extra,quand,conversation) VALUES('user',?,?,?,?)", question, json.dumps({"joints": joints}), maintenant(), conversation)
     note, rappels = NOTE.match(question) if not joints else None, []

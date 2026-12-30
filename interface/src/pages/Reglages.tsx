@@ -8,9 +8,10 @@ import { Avancement } from '../MiseAJour'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
 import type { Catalogue as CatalogueIa, Etat, ModeleIa, Reglages as R } from '../types'
+import { Messagerie } from './Messagerie'
+import { Regles } from './Regles'
 
-type Onglet = 'dossiers' | 'nom' | 'ia' | 'ordinateur'
-const ONGLETS: [Onglet, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
+const ONGLETS: [string, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['regles', 'Règles'], ['messagerie', 'Messagerie'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
 
 export function Reglages({ onglet }: { onglet: string }) {
   const { etat, relire, tenter } = useTiroir()
@@ -36,9 +37,11 @@ export function Reglages({ onglet }: { onglet: string }) {
       {onglet === 'nom' && (
         <div className="reglages">
           <ConstructeurNom modele={r.modele} changer={(modele) => changer({ modele })} />
-          <p className="discret">Le nouveau modèle sert aux prochains documents. Ceux déjà rangés gardent leur nom.</p>
+          <p className="discret">Le nouveau modèle sert aux prochains documents. Ceux déjà rangés gardent leur nom. Pour nommer certains fichiers autrement, créez une <a href="#/reglages/regles">règle</a>.</p>
         </div>
       )}
+      {onglet === 'regles' && <Regles />}
+      {onglet === 'messagerie' && <Messagerie />}
       {onglet === 'ia' && <IaLocale changer={changer} />}
       {onglet === 'ordinateur' && <Ordinateur changer={changer} />}
     </Page>
