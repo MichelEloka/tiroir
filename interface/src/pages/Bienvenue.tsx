@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Bouton } from '../composants'
 import { useTiroir } from '../contexte'
+import { BoutonTheme } from '../Meuble'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
 
@@ -36,9 +37,9 @@ export function Bienvenue() {
 
   return (
     <div className="bienvenue">
-      <aside className="meuble grand" aria-hidden>
+      <aside className="meuble grand">
         <span className="marque"><img src="/icone.svg" alt="" width={34} height={34} />Tiroir</span>
-        <div className="meuble-etapes">
+        <div className="meuble-etapes" aria-hidden>
           {ETAPES.map((nom, i) => (
             <span key={nom} className={`tiroir ${i === etape ? 'actif' : ''} ${i < etape ? 'fait' : ''}`}>
               <span className="tiroir-papiers" />
@@ -46,6 +47,7 @@ export function Bienvenue() {
             </span>
           ))}
         </div>
+        <BoutonTheme />
       </aside>
       <main>
         <p className="etape">Étape {etape + 1} sur 4</p>

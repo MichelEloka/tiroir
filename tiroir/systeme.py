@@ -184,6 +184,25 @@ def oublier_demarrage() -> None:
         pass
 
 
+def windows_sombre() -> bool:
+    if not WINDOWS:
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def assombrir_titre(fenetre: int, sombre: bool) -> None:
+    """Barre de titre claire ou sombre. Sans effet sur les Windows qui ne le permettent pas."""
+    import ctypes
+
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(fenetre), 20, ctypes.byref(ctypes.c_int(sombre)), 4)
+
+
 def webview2_present() -> bool:
     """Le composant d'affichage de Microsoft. Livré avec Windows 11, parfois absent de Windows 10."""
     if not WINDOWS:

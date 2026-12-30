@@ -33,6 +33,9 @@ def requete_fts(q: str) -> str:
 
 def conditions(f: dict) -> tuple[str, list]:
     ou, args = [VISIBLES], []
+    if f.get("emetteur") == "-":  # le dossier « Sans expéditeur »
+        ou.append("emetteur IS NULL")
+        f = {**f, "emetteur": None}
     for c in ("type", "statut", "suivi", "emetteur", "source"):
         if f.get(c):
             ou.append(f"{c}=?")
@@ -81,15 +84,18 @@ def extraits(base: Base, q: str, idents: list[int]) -> dict[int, str]:
 
 
 def classement(base: Base, f: dict) -> dict:
-    """Combien de documents par type, par année et par expéditeur. Chaque compte tient compte des autres filtres."""
+    """Combien de documents par type, par année, par mois et par expéditeur. Chaque compte tient compte des autres filtres."""
     def compter(expression: str, *sauf: str) -> list[dict]:
         ou, args = conditions({c: v for c, v in f.items() if c not in sauf})
-        return base.lire(f"SELECT {expression} v, COUNT(*) n FROM documents WHERE {ou} AND {expression} IS NOT NULL GROUP BY 1", *args)
+        return base.lire(f"SELECT {expression} v, COUNT(*) n, MAX(date_document) d FROM documents WHERE {ou} GROUP BY 1", *args)
 
+    par_mois, par_emetteur = compter("substr(date_document,1,7)", "du", "au"), compter("emetteur", "emetteur")
     return {
-        "types": {r["v"]: r["n"] for r in compter("type", "type", "suivi", "statut")},
-        "annees": sorted(({"annee": r["v"], "n": r["n"]} for r in compter("substr(date_document,1,4)", "du", "au")), key=lambda r: r["annee"], reverse=True),
-        "emetteurs": sorted(({"nom": r["v"], "n": r["n"]} for r in compter("emetteur", "emetteur")), key=lambda r: r["nom"].casefold()),
+        "types": {r["v"]: r["n"] for r in compter("type", "type", "suivi", "statut") if r["v"]},
+        "annees": sorted(({"annee": r["v"], "n": r["n"]} for r in compter("substr(date_document,1,4)", "du", "au") if r["v"]), key=lambda r: r["annee"], reverse=True),
+        "mois": sorted(({"mois": r["v"], "n": r["n"]} for r in par_mois if r["v"]), key=lambda r: r["mois"], reverse=True),
+        "emetteurs": sorted(({"nom": r["v"], "n": r["n"], "dernier": r["d"]} for r in par_emetteur if r["v"]), key=lambda r: r["nom"].casefold()),
+        "sans_emetteur": sum(r["n"] for r in par_emetteur if not r["v"]),
     }
 
 

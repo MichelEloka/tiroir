@@ -6,8 +6,8 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type For
 import { createPortal } from 'react-dom'
 import { envoyer } from './api'
 import { aller, useTiroir } from './contexte'
-import { dateCourte, euros, moment, nomFichier, nomType, STATUTS } from './format'
-import type { Conversation, Doc, Extrait, Souvenir, Statut, TypeDoc } from './types'
+import { dateCourte, euros, moment, nomFichier, nomType, STATUTS, SUIVIS } from './format'
+import type { Conversation, Doc, Extrait, Souvenir, Statut, Suivi, TypeDoc } from './types'
 
 export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
   ButtonHTMLAttributes<HTMLButtonElement> & { genre?: 'principal' | 'simple' | 'discret' | 'danger'; icone?: LucideIcon }) {
@@ -42,15 +42,22 @@ const ICONES: Record<string, LucideIcon> = {
   rib: Landmark, 'bulletin-de-paie': Banknote, attestation: BadgeCheck, 'compte-rendu': NotebookPen, 'mode-d-emploi': BookOpen, procedure: ListChecks, planning: CalendarDays, cv: UserRound,
   presentation: Presentation, tableau: Table2, 'e-mail': AtSign,
 }
+/** Quatre familles de couleurs : l'argent, les engagements, les échanges, les outils de travail. L'icône et le nom disent le reste. */
+const FAMILLES: Record<string, string> = {
+  facture: 'argent', avoir: 'argent', 'releve-de-compte': 'argent', rib: 'argent', 'bulletin-de-paie': 'argent', devis: 'engagement', contrat: 'engagement', 'bon-de-commande': 'engagement', 'bon-de-livraison': 'engagement',
+  courrier: 'echange', 'e-mail': 'echange', attestation: 'echange', 'compte-rendu': 'echange', cv: 'echange', tableau: 'outil', presentation: 'outil', planning: 'outil', procedure: 'outil', 'mode-d-emploi': 'outil',
+}
+export const iconeCategorie = (type: TypeDoc | null): LucideIcon => ICONES[type ?? 'autre'] ?? Folder
+
 export function IconeType({ type, taille = 18 }: { type: TypeDoc | null; taille?: number }) {
-  const I = ICONES[type ?? 'autre'] ?? Folder
-  return <span className={`icone-type t-${type ?? 'autre'}`}><I size={taille} aria-hidden /></span>
+  const I = iconeCategorie(type)
+  return <span className={`icone-type ${FAMILLES[type ?? ''] ?? ''}`}><I size={taille} aria-hidden /></span>
 }
 
 export function IconeSujet({ sujet }: { sujet: Conversation['sujet'] }) {
   if (sujet && sujet !== 'note') return <IconeType type={sujet} />
   const I = sujet === 'note' ? StickyNote : MessageCircle
-  return <span className="icone-type t-autre"><I size={18} aria-hidden /></span>
+  return <span className="icone-type"><I size={18} aria-hidden /></span>
 }
 
 /** Échange passé repris dans une réponse, avec sa date. Un clic ouvre la conversation d'origine. */
@@ -65,6 +72,16 @@ export function CarteSouvenir({ s }: { s: Souvenir }) {
       </span>
     </button>
   )
+}
+
+/** Change le suivi d'une facture ou d'un devis, avec un retour en arrière possible. */
+export function useSuivi() {
+  const { avertir, tenter } = useTiroir()
+  return async (d: Doc, suivi: Suivi) => {
+    const avant = d.suivi
+    const poser = (s: Suivi) => tenter(() => envoyer(`/api/documents/${d.id}/suivi`, { suivi: s }))
+    if (await poser(suivi)) avertir(`${titreDoc(d)} : ${SUIVIS[suivi].toLowerCase()}.`, 'bien', avant ? { nom: 'Annuler', faire: () => poser(avant) } : undefined)
+  }
 }
 
 export function Pastille({ statut }: { statut: Statut }) {
@@ -106,8 +123,7 @@ export function Source({ doc, extrait }: { doc: Doc; extrait?: Extrait }) {
       <span className="ligne-doc-texte">
         <strong>{titreDoc(doc)}</strong>
         <small>{detailDoc(doc)}{doc.date_document && `, ${dateCourte(doc.date_document)}`}</small>
-        <small className="source-fichier">{fichier}{extrait && `, page ${extrait.page + 1}`}</small>
-        <small>Reçu le {moment(doc.recu)}{fichier !== doc.origine && `, sous le nom ${doc.origine}`}</small>
+        <small className="source-fichier">{fichier}{extrait && `, page ${extrait.page + 1}`} · reçu le {moment(doc.recu)}{fichier !== doc.origine && `, sous le nom ${doc.origine}`}</small>
         {extrait && <q>{extrait.texte.replaceAll('  |  ', ' · ').replaceAll('\n', ' ')}</q>}
       </span>
       {doc.total_ttc != null && <span className="montant">{euros(doc.total_ttc)}</span>}
@@ -199,10 +215,10 @@ export function DessinTiroir({ ouvert }: { ouvert?: boolean }) {
   )
 }
 
-export function Page({ titre, sous, actions, children, large }: { titre: string; sous?: ReactNode; actions?: ReactNode; children: ReactNode; large?: boolean }) {
+export function Page({ titre, sous, actions, children, large, visible = true }: { titre: string; sous?: ReactNode; actions?: ReactNode; children: ReactNode; large?: boolean; visible?: boolean }) {
   useEffect(() => {
-    document.title = `${titre} – Tiroir`
-  }, [titre])
+    if (visible) document.title = `${titre} – Tiroir`
+  }, [titre, visible])
   return (
     <main className={`page ${large ? 'large' : ''}`}>
       <header className="page-tete">

@@ -9,7 +9,7 @@ export function ChoixDossier({ nom, aide, valeur, changer, nuage }: { nom: strin
   const { tenter } = useTiroir()
   const [texte, setTexte] = useState(valeur)
   const [ouvert, setOuvert] = useState(false)
-  useEffect(() => setTexte(valeur), [valeur])
+  useEffect(() => { setTexte(valeur) }, [valeur])
   const parcourir = async () => {
     setOuvert(true)
     await tenter(async () => {

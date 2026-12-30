@@ -46,6 +46,7 @@ class Tiroir:
         self.version, self.signal = 0, threading.Condition()
         self.reveil, self.fin = threading.Event(), threading.Event()
         self.rangement = threading.RLock()
+        self.recolte = threading.Lock()  # un seul passage à la fois : sinon un fichier serait pris deux fois
         self.lecteur = Lecteur()
         self.ia = mod_ia.Ia(
             dossier, lambda: self.base.reglages()["ia"], lambda: self.base.reglages()["coeurs"] or systeme.coeurs_ia(), self.prevenir,
@@ -162,10 +163,10 @@ class Tiroir:
         """Un format connu, ou un fichier quelconque visé par une règle."""
         return Path(nom).suffix.lower() in EXTENSIONS or regles_nom.pour_fichier(r["regles"], nom) is not None
 
-    def _non_vus(self, r: dict, dus: list | None = None):
-        """Fichiers du dossier d'entrée que Tiroir n'a pas encore pris en compte. `dus` : seulement ceux de ce passage."""
+    def _non_vus(self, r: dict, dus: list | None = None, dossier: Path | None = None):
+        """Fichiers du dossier d'entrée, ou de `dossier`, que Tiroir n'a pas encore pris en compte. `dus` : seulement ceux de ce passage."""
         sortie = Path(r["sortie"]).resolve()
-        for f in Path(r["entree"]).rglob("*"):
+        for f in (dossier or Path(r["entree"])).rglob("*"):
             try:
                 if f.name.startswith(("~$", ".")) or not self.recevable(f.name, r) or not f.is_file():
                     continue
@@ -182,16 +183,27 @@ class Tiroir:
             except OSError:
                 continue
 
-    def nouveaux(self, maxi: int = 500) -> int:
-        """Nombre de fichiers qui attendent dans le dossier d'entrée."""
+    def nouveaux(self, maxi: int = 500, dossier: Path | None = None) -> int:
+        """Nombre de fichiers qui attendent dans le dossier d'entrée, ou dans `dossier`."""
         r = self.base.reglages()
         try:
-            return sum(1 for _ in islice(self._non_vus(r), maxi)) if r["pret"] else 0
+            return sum(1 for _ in islice(self._non_vus(r, dossier=dossier), maxi)) if r["pret"] else 0
         except OSError:
             return 0
 
     def analyser_dossier(self, dus: list | None = None) -> int:
         """`dus` : les passages arrivés à l'heure. Sans lui, tout est pris."""
+        with self.recolte:
+            return self._analyser_dossier(dus)
+
+    def analyser_ailleurs(self, dossier: Path) -> int:
+        """Un autre dossier, une seule fois et à la demande. Les fichiers y restent, comme dans le dossier d'entrée."""
+        with self.recolte:
+            nouveaux, _ = self._prendre(sorted(self._non_vus(self.base.reglages(), dossier=dossier), key=lambda x: x[0]))
+        self.prevenir()
+        return nouveaux
+
+    def _analyser_dossier(self, dus: list | None) -> int:
         self.passage_force = False
         self.ia.adapter()
         r, quand = self.base.reglages(), maintenant()
@@ -199,12 +211,21 @@ class Tiroir:
             self.base.regler(dernier_passage=quand)
         self.base.regler(passages={**r["passages"], **{str(x["id"]): quand for x in r["regles"] if dus is None or x["id"] in dus}})
         self.recalculer()
-        entree, nouveaux, encore = Path(r["entree"]), 0, False
+        entree = Path(r["entree"])
         try:
             fichiers = sorted(self._non_vus(r, dus), key=lambda x: x[0])
             self.message_dossier = "" if entree.is_dir() else "Le dossier d'entrée est introuvable."
         except OSError:
             fichiers, self.message_dossier = [], "Le dossier d'entrée est inaccessible."
+        nouveaux, encore = self._prendre(fichiers)
+        if encore:
+            threading.Timer(4, self.analyser_maintenant).start()
+        self.prevenir()
+        return nouveaux
+
+    def _prendre(self, fichiers: list) -> tuple[int, bool]:
+        """Met ces fichiers en file d'attente. Renvoie leur nombre, et s'il en reste en cours d'écriture."""
+        nouveaux, encore = 0, False
         for f, s in fichiers:
             try:
                 if time.time() - s.st_mtime < 3 or not s.st_size:  # le scanner est peut-être en train d'écrire
@@ -215,10 +236,7 @@ class Tiroir:
                 nouveaux += 1
             except OSError:
                 continue
-        if encore:
-            threading.Timer(4, self.analyser_maintenant).start()
-        self.prevenir()
-        return nouveaux
+        return nouveaux, encore
 
     def recevoir(self, chemin: Path, source: str, nom: str | None = None, courriel: int | None = None, entier: bool = False) -> list[int]:
         """Met un fichier en file d'attente. Un e-mail est remplacé par ses pièces jointes ; `entier` : gardé tel quel."""

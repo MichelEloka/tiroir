@@ -72,7 +72,7 @@ function Filtres({ r, changer }: { r: ReglagesMessagerie; changer: (c: Partial<R
   const pleines = lignes.filter((l) => l.expediteur.trim() || l.titre.trim())
   const change = JSON.stringify(pleines) !== JSON.stringify(r.filtres)
   const [aide, setAide] = useState(false)
-  useEffect(() => setAide(!r.tous && !r.filtres.length), [r.tous, r.filtres.length])
+  useEffect(() => { setAide(!r.tous && !r.filtres.length) }, [r.tous, r.filtres.length])
   const modifier = (i: number, x: Partial<typeof VIDE>) => setLignes(lignes.map((l, k) => (k === i ? { ...l, ...x } : l)))
   return (
     <section>

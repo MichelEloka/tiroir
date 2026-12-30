@@ -5,6 +5,7 @@ import { Bouton, Choix, IconeSujet, Page, Vide } from '../composants'
 import { aller, useTiroir } from '../contexte'
 import { moment, periode, nomsType, pluriel } from '../format'
 import type { Conversation } from '../types'
+import { fermerConversation } from './Assistant'
 
 const nomSujet = (s: string) => (s === 'note' ? 'Notes' : s === 'general' ? 'Général' : nomsType(s))
 const sujetDe = (c: Conversation) => c.sujet ?? 'general'
@@ -27,7 +28,7 @@ export function Conversations() {
     groupes.set(g, [...(groupes.get(g) ?? []), c])
   }
   const oublier = async () => {
-    await tenter(() => api('DELETE', `/api/conversations${oubli === 'tout' ? '' : `/${oubli}`}`), oubli === 'tout' ? 'Toutes les conversations sont supprimées.' : 'Conversation supprimée.')
+    if (await tenter(() => api('DELETE', `/api/conversations${oubli === 'tout' ? '' : `/${oubli}`}`), oubli === 'tout' ? 'Toutes les conversations sont supprimées.' : 'Conversation supprimée.')) fermerConversation(oubli === 'tout' ? undefined : oubli ?? undefined)
     setOubli(null)
     await relire()
   }

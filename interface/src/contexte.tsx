@@ -1,17 +1,23 @@
+import { Check, TriangleAlert, X } from 'lucide-react'
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useAnalyse, type Source } from './Analyse'
 import { api, envoyer, Erreur, parametres } from './api'
 import { retenirCategories } from './format'
 import type { Etat } from './types'
 
-interface Avis { id: number; texte: string; genre: 'bien' | 'erreur' }
-interface Contexte {
+interface Action { nom: string; faire: () => unknown }
+interface Avis { id: number; texte: string; genre: 'bien' | 'erreur'; action?: Action }
+export interface Contexte {
   etat: Etat
   version: number
   relire: () => Promise<void>
-  avertir: (texte: string, genre?: Avis['genre']) => void
+  avertir: (texte: string, genre?: Avis['genre'], action?: Action) => void
   /** Exécute une action et affiche son erreur éventuelle. Renvoie false en cas d'échec. */
   tenter: (action: () => Promise<unknown>, reussite?: string) => Promise<boolean>
   importer: (fichiers: File[], source?: 'depot' | 'assistant') => Promise<number[]>
+  /** Cherche des documents tout de suite, sans attendre le prochain passage. */
+  analyser: (source?: Source) => Promise<void>
+  enAnalyse: boolean
 }
 const Ctx = createContext<Contexte | null>(null)
 export const useTiroir = () => use(Ctx)!
@@ -20,10 +26,11 @@ export function Fournisseur({ etat, version, relire, children }: { etat: Etat; v
   retenirCategories(etat.categories) // avant l'affichage des pages, qui s'en servent toutes
   const [avis, setAvis] = useState<Avis[]>([])
   const suivant = useRef(1)
-  const avertir = useCallback((texte: string, genre: Avis['genre'] = 'bien') => {
+  const fermer = (id: number) => setAvis((a) => a.filter((x) => x.id !== id))
+  const avertir = useCallback((texte: string, genre: Avis['genre'] = 'bien', action?: Action) => {
     const id = suivant.current++
-    setAvis((a) => [...a.slice(-2), { id, texte, genre }])
-    setTimeout(() => setAvis((a) => a.filter((x) => x.id !== id)), genre === 'erreur' ? 8000 : 4000)
+    setAvis((a) => [...a.slice(-2), { id, texte, genre, action }])
+    setTimeout(() => fermer(id), genre === 'erreur' || action ? 9000 : 4500)
   }, [])
   const tenter = useCallback(
     async (action: () => Promise<unknown>, reussite?: string) => {
@@ -53,13 +60,20 @@ export function Fournisseur({ etat, version, relire, children }: { etat: Etat; v
     },
     [avertir],
   )
-  const valeur = useMemo(() => ({ etat, version, relire, avertir, tenter, importer }), [etat, version, relire, avertir, tenter, importer])
+  const { analyser, enAnalyse, dialogue } = useAnalyse(etat, relire, avertir, tenter)
+  const valeur = useMemo(() => ({ etat, version, relire, avertir, tenter, importer, analyser, enAnalyse }), [etat, version, relire, avertir, tenter, importer, analyser, enAnalyse])
   return (
     <Ctx value={valeur}>
       {children}
+      {dialogue}
       <div className="avis-pile" role="status" aria-live="polite">
         {avis.map((a) => (
-          <p key={a.id} className={`avis ${a.genre}`}>{a.texte}</p>
+          <div key={a.id} className={`avis ${a.genre}`}>
+            {a.genre === 'erreur' ? <TriangleAlert size={18} aria-hidden /> : <Check size={18} aria-hidden />}
+            <p>{a.texte}</p>
+            {a.action && <button type="button" className="avis-action" onClick={() => { fermer(a.id); void a.action!.faire() }}>{a.action.nom}</button>}
+            <button type="button" aria-label="Fermer ce message" onClick={() => fermer(a.id)}><X size={16} aria-hidden /></button>
+          </div>
         ))}
       </div>
     </Ctx>

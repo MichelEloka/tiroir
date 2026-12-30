@@ -48,6 +48,7 @@ export interface DocComplet extends Doc {
   journal: { quand: string; action: string }[]
   texte: string
   original_present: boolean
+  chemin: string
   conversations: Conversation[]
   /** E-mail qui a apporté ce document. */
   mail: { nom: string; adresse: string; objet: string; date: string | null } | null
@@ -93,6 +94,7 @@ export interface Reglages {
   coeurs: number
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
+  affichage: 'liste' | 'serree' | 'dossiers'
   maj: { auto: boolean }
   regles: Regle[]
   messagerie: ReglagesMessagerie
@@ -154,7 +156,13 @@ export interface Tableau {
   devis: Doc[]
 }
 
-export interface Classement { types: Partial<Record<TypeDoc, number>>; annees: { annee: string; n: number }[]; emetteurs: { nom: string; n: number }[] }
+export interface Classement {
+  types: Partial<Record<TypeDoc, number>>
+  annees: { annee: string; n: number }[]
+  mois: { mois: string; n: number }[]
+  emetteurs: { nom: string; n: number; dernier: string | null }[]
+  sans_emetteur: number
+}
 
 export interface Message {
   id: number

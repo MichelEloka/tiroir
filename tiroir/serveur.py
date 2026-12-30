@@ -22,6 +22,7 @@ from .traitement import Tiroir
 
 WEB = Path(__file__).with_name("web")
 MAX_IMPORT = 60 * 1024 * 1024
+BEAUCOUP = 100  # fichiers trouvés dans un dossier choisi à la main : au-delà, Tiroir demande confirmation
 SUIVIS = {"facture": ("a_payer", "payee"), "devis": ("en_attente", "accepte", "refuse")}
 CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 mimetypes.add_type("text/javascript", ".js")
@@ -378,14 +379,34 @@ class Actions:
         return {"nouveaux": self.t.nouveaux()}
 
     def analyser(self, req) -> dict:
-        self.t.analyser_maintenant()
-        if self.t.base.reglages()["messagerie"]["actif"]:
+        """Passage demandé à la main : tout, ou une seule source. La messagerie suit son cours, « etat » donne son résultat."""
+        c, r = req.json(), self.t.base.reglages()
+        source, relie = c.get("source") or "tout", r["messagerie"]["actif"]
+        if not r["pret"]:
+            raise Refus(409, "Choisissez d'abord vos dossiers.")
+        if source == "dossier":
+            return self._analyser_ailleurs(str(c.get("chemin") or ""), c.get("confirme") is True)
+        if source not in ("tout", "entree", "messagerie"):
+            raise Refus(400, "Source inconnue.")
+        if source == "messagerie" and not relie:
+            raise Refus(409, "La messagerie n'est pas reliée.")
+        if source != "entree" and relie:
             self.t.messagerie.relever()
-        return {}
+        return {"documents": self.t.analyser_dossier() if source != "messagerie" else 0, "messagerie": source != "entree" and relie}
+
+    def _analyser_ailleurs(self, chemin: str, confirme: bool) -> dict:
+        d = Path(chemin)
+        if not chemin or not d.is_absolute() or not d.is_dir():
+            raise Refus(404, "Ce dossier est introuvable.")
+        if any(os.environ.get(v) and Path(os.environ[v]).resolve().is_relative_to(d.resolve()) for v in ("SystemRoot", "LOCALAPPDATA")):
+            raise Refus(400, "Ce dossier contient aussi les fichiers de Windows. Choisissez-en un plus précis, comme Documents ou Bureau.")
+        if not confirme and (n := self.t.nouveaux(2000, d)) > BEAUCOUP:
+            return {"documents": n, "messagerie": False, "a_confirmer": True}
+        return {"documents": self.t.analyser_ailleurs(d), "messagerie": False}
 
     def reglages(self, req) -> dict:
         corps, r = req.json(), self.t.base.reglages()
-        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "pret", "ia", "maj"}
+        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "affichage", "pret", "ia", "maj"}
         if inconnus := set(corps) - permis:
             raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
         nouveau = {**r, **corps}
@@ -400,6 +421,9 @@ class Actions:
             nouveau["frequence"], nouveau["modele"] = regles_nom.verifier_frequence(nouveau["frequence"]), regles_nom.verifier_modele(nouveau["modele"])
         except ValueError as e:
             raise Refus(400, str(e)) from None
+        for c, choix in (("theme", ("auto", "clair", "sombre")), ("affichage", ("liste", "serree", "dossiers"))):
+            if nouveau[c] not in choix:
+                raise Refus(400, "Affichage inconnu.")
         nouveau["coeurs"] = max(0, min(int(nouveau["coeurs"]), systeme.psutil.cpu_count() or 1))
         nouveau["alerte_jours"] = max(1, min(int(nouveau["alerte_jours"]), 60))
         nouveau["mes_noms"] = [str(n).strip()[:80] for n in nouveau["mes_noms"] if str(n).strip()][:10]
@@ -765,6 +789,13 @@ class Requete(BaseHTTPRequestHandler):
         f = (WEB / chemin.lstrip("/")).resolve()
         if not f.is_relative_to(WEB.resolve()) or not f.is_file():
             f = WEB / "index.html"
+        if f.name == "index.html":  # le thème est dans la page dès le départ : pas d'éclair blanc avant un écran sombre
+            theme, b = self.server.t.base.reglages()["theme"], f.read_bytes()
+            if theme in ("clair", "sombre"):
+                b = b.replace(b'<html lang="fr"', f'<html lang="fr" data-theme="{theme}"'.encode(), 1)
+            self._entetes(200, "text/html; charset=utf-8", len(b))
+            self.wfile.write(b)
+            return
         self._fichier(f, cache="max-age=31536000, immutable" if "assets" in f.parts else "no-store")
 
 

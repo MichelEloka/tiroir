@@ -42,6 +42,8 @@ export function joursAvant(iso: string, maintenant = new Date()): number {
 
 export function echeance(iso: string, maintenant = new Date()): string {
   const n = joursAvant(iso, maintenant)
+  if (n <= -365) return n > -730 ? 'En retard d’un an' : `En retard de ${Math.floor(-n / 365)} ans`
+  if (n < -60) return `En retard de ${Math.floor(-n / 30.4)} mois`
   if (n < -1) return `En retard de ${-n} jours`
   if (n === -1) return 'En retard d’un jour'
   if (n === 0) return 'Aujourd’hui'
@@ -90,4 +92,13 @@ export const SUIVIS: Record<Suivi, string> = { a_payer: 'À payer', payee: 'Pay�
 export const STATUTS: Record<Statut, string> = {
   attente: 'En file d’attente', lecture: 'Lecture', attente_ia: 'Attend l’IA', ia: 'Lecture par l’IA',
   verifier: 'À vérifier', classe: 'Rangé', doublon: 'En double', erreur: 'Illisible', ignore: 'Mis de côté',
+}
+
+export const sansAccent = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Ce qu'une analyse a donné, en une phrase. */
+export function bilan(trouves: number, ranges: number, verifier: number): string {
+  if (!trouves) return 'Rien de nouveau.'
+  const suite = [ranges > 0 && `${pluriel(ranges, 'rangé')}`, verifier > 0 && `${verifier} à vérifier`].filter(Boolean).join(', ')
+  return `${pluriel(trouves, 'nouveau document', 'nouveaux documents')}${suite ? ` : ${suite}` : ''}.`
 }

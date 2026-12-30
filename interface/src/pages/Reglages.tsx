@@ -1,4 +1,4 @@
-import { Cpu, Download, FolderOpen, MemoryStick, Power, RefreshCw, X } from 'lucide-react'
+import { Cpu, Download, FolderOpen, FolderSync, ListFilter, Mail, MemoryStick, Monitor, Power, RefreshCw, Sparkles, Tag, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, envoyer, lire, useLecture } from '../api'
 import { Bouton, Choix, Interrupteur, Page } from '../composants'
@@ -11,7 +11,9 @@ import type { Catalogue as CatalogueIa, Etat, ModeleIa, Reglages as R } from '..
 import { Messagerie } from './Messagerie'
 import { Regles } from './Regles'
 
-const ONGLETS: [string, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['regles', 'Règles'], ['messagerie', 'Messagerie'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
+export const ONGLETS: [string, string, LucideIcon][] = [
+  ['dossiers', 'Dossiers et fréquence', FolderSync], ['nom', 'Nom des fichiers', Tag], ['regles', 'Règles', ListFilter], ['messagerie', 'Messagerie', Mail], ['ia', 'IA locale', Sparkles], ['ordinateur', 'Cet ordinateur', Monitor],
+]
 
 export function Reglages({ onglet }: { onglet: string }) {
   const { etat, relire, tenter } = useTiroir()
@@ -23,7 +25,7 @@ export function Reglages({ onglet }: { onglet: string }) {
   return (
     <Page titre="Réglages">
       <div className="onglets-papier" role="tablist" aria-label="Réglages">
-        {ONGLETS.map(([c, n]) => <button key={c} type="button" role="tab" aria-selected={onglet === c} onClick={() => aller(`/reglages/${c}`)}>{n}</button>)}
+        {ONGLETS.map(([c, n, Icone]) => <button key={c} type="button" role="tab" aria-selected={onglet === c} onClick={() => aller(`/reglages/${c}`)}><Icone size={17} aria-hidden />{n}</button>)}
       </div>
       {onglet === 'dossiers' && (
         <div className="reglages">

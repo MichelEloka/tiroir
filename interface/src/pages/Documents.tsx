@@ -1,47 +1,78 @@
-import { Download, PenLine, Plus, Search, Trash2, X } from 'lucide-react'
-import { useDeferredValue, useState } from 'react'
-import { api, envoyer, parametres, useLecture } from '../api'
-import { Bouton, ChoixCategorie, DemanderNom, detailDoc, Dialogue, IconeType, Page, Pastille, Source, titreDoc, Vide } from '../composants'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Folder, Folders, LayoutList, PenLine, Plus, Rows4, Search, Trash2, X, type LucideIcon } from 'lucide-react'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
+import { api, envoyer, lire, parametres, useLecture } from '../api'
+import { Bouton, Choix, ChoixCategorie, DemanderNom, detailDoc, Dialogue, iconeCategorie, IconeType, Page, Pastille, Source, titreDoc, useSuivi, Vide } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { dateCourte, euros, moment, nomsType, pluriel, SUIVIS } from '../format'
-import type { Categorie, Classement, Doc, Extrait, Suivi, TypeDoc } from '../types'
+import { dateCourte, euros, mois, moment, nomsType, pluriel, SUIVIS } from '../format'
+import { numeros } from '../pagination'
+import type { Categorie, Classement, Doc, Extrait, Reglages, Suivi, TypeDoc } from '../types'
 
-const PAR_PAGE = 50
 const ETATS: [string, string, Record<string, string>][] = [
-  ['', 'Tous les suivis', {}], ['a_payer', 'À payer', { suivi: 'a_payer' }], ['payee', 'Payées', { suivi: 'payee' }], ['devis_attente', 'Devis en attente', { suivi: 'en_attente' }], ['doublon', 'En double', { statut: 'doublon' }],
+  ['', 'Tous les suivis', {}], ['a_payer', 'À payer', { suivi: 'a_payer' }], ['payee', 'Payées', { suivi: 'payee' }], ['devis_attente', 'Devis en attente', { suivi: 'en_attente' }],
+  ['verifier', 'À vérifier', { statut: 'verifier' }], ['doublon', 'En double', { statut: 'doublon' }],
 ]
 const SUITE: Partial<Record<Suivi, Suivi>> = { a_payer: 'payee', payee: 'a_payer' }
+const AFFICHAGES: [Reglages['affichage'], string, LucideIcon][] = [['liste', 'Liste', LayoutList], ['serree', 'Liste serrée', Rows4], ['dossiers', 'Dossiers', Folders]]
+const PAR_PAGE = { liste: 50, serree: 100, dossiers: 50 }
+const MAX_CHOISIS = 1000 // autant que le service en accepte d'un coup
+const ONGLETS_VUS = 12
+const SANS = '-'
+const majuscule = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+const nomPeriode = (p: string) => (p.length > 4 ? majuscule(mois(p, true)) : p)
+
+/** Ce que l'on regarde. Gardé avec l'adresse de la page : « Retour » depuis un document rend la même liste, au même endroit. */
+interface Regard { q: string; suivi: string; vue: TypeDoc | 'tout'; tri: string; page: number; periode: string; emetteur: string }
+const DEPART: Regard = { q: '', suivi: '', vue: 'tout', tri: 'recent', page: 0, periode: '', emetteur: '' }
 
 export function Documents({ depart }: { depart?: string }) {
   const { etat, version, relire, tenter, avertir } = useTiroir()
-  const [q, setQ] = useState('')
-  const [suivi, setSuivi] = useState(ETATS.some((e) => e[0] === depart) ? depart! : '')
-  const [vue, setVue] = useState<TypeDoc | 'tout'>(etat.categories.some((c) => c.cle === depart) ? depart! : 'tout')
+  const suivre = useSuivi()
+  const [r, setR] = useState<Regard>(() => history.state?.liste ?? {
+    ...DEPART, suivi: ETATS.some((e) => e[0] === depart) ? depart! : '', vue: etat.categories.some((c) => c.cle === depart) ? depart! : 'tout',
+  })
+  const place = useRef<number>(history.state?.y ?? 0)
   const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set())
   const [glisses, setGlisses] = useState<number[]>([])
+  const [tousOnglets, setTousOnglets] = useState(false)
   const [dialogue, setDialogue] = useState<'nouvelle' | 'renommer' | 'supprimer' | 'retirer' | null>(null)
-  const [tri, setTri] = useState('recent')
-  const [n, setN] = useState(PAR_PAGE)
-  const [annee, setAnnee] = useState('')
-  const [emetteur, setEmetteur] = useState('')
+  const { q, suivi, vue, tri, page, periode, emetteur } = r
+  const regler = (x: Partial<Regard>) => setR((v) => ({ ...v, page: 0, ...x }))
+  useEffect(() => { history.replaceState({ liste: r }, '') }, [r])
+
+  const { affichage } = etat.reglages
+  const parPage = PAR_PAGE[affichage]
   const cherche = useDeferredValue(q)
-  const communs = { q: cherche, emetteur, du: annee && `${annee}-01-01`, au: annee && `${annee}-12-31` }
-  const filtres = { ...communs, tri, type: vue === 'tout' ? '' : vue, ...ETATS.find((e) => e[0] === suivi)![2] }
+  const filtres = { q: cherche, emetteur, du: periode && `${periode}${periode.length > 4 ? '' : '-01'}-01`, au: periode && `${periode}${periode.length > 4 ? '' : '-12'}-31`, tri, type: vue === 'tout' ? '' : vue, ...ETATS.find((e) => e[0] === suivi)![2] }
+  const enDossiers = affichage === 'dossiers' && !cherche && !emetteur && !periode
   const { valeur: classes } = useLecture<Classement>(`/api/classement${parametres(filtres)}`, version)
-  const { valeur } = useLecture<{ total: number; somme: number; documents: Doc[]; extraits?: Record<number, string> }>(`/api/documents${parametres({ ...filtres, limite: n })}`, version)
+  const { valeur } = useLecture<{ total: number; somme: number; documents: Doc[]; extraits?: Record<number, string> }>(`/api/documents${parametres({ ...filtres, limite: parPage, debut: page * parPage })}`, version)
   const docs = valeur?.documents ?? []
-  const vide = !!valeur && !docs.length
+  const pages = Math.ceil((valeur?.total ?? 0) / parPage)
+  const vide = !!valeur && !valeur.total
   const { valeur: proches } = useLecture<{ documents: Doc[]; extraits: Record<number, Extrait> }>(vide && cherche.trim().length > 3 ? `/api/proches${parametres({ q: cherche })}` : null, version)
+  useEffect(() => { // la dernière page s'est vidée, ou la liste revient après une fiche
+    if (valeur && page && page >= pages) setR((v) => ({ ...v, page: Math.max(0, pages - 1) }))
+    if (valeur && place.current) scrollTo(0, place.current)
+    if (valeur) place.current = 0
+  }, [valeur]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const categorie = etat.categories.find((c) => c.cle === vue)
-  const ouvrir = (v: string) => { setVue(v); setN(PAR_PAGE); setChoisis(new Set()) }
-  const cocher = (id: number) => setChoisis((s) => new Set(s.has(id) ? [...s].filter((x) => x !== id) : [...s, id]))
+  const ouvrir = (v: string) => { regler({ vue: v }); setChoisis(new Set()) }
+  const feuilleter = (n: number) => { regler({ page: n }); scrollTo(0, 0) }
+  const ouvrirDoc = (d: Doc) => { history.replaceState({ liste: r, y: scrollY }, ''); aller(`/document/${d.id}`) }
+  const cocher = (idents: number[], oui: boolean) => setChoisis((s) => { const n = new Set(s); for (const i of idents) oui ? n.add(i) : n.delete(i); return n })
+  const toutDansLaPage = docs.length > 0 && docs.every((d) => choisis.has(d.id))
+  const toutChoisir = () => tenter(async () => {
+    const idents: number[] = []
+    for (let debut = 0; debut < Math.min(valeur!.total, MAX_CHOISIS); debut += 200) idents.push(...(await lire<{ documents: Doc[] }>(`/api/documents${parametres({ ...filtres, limite: 200, debut })}`)).documents.map((d) => d.id))
+    setChoisis(new Set(idents))
+  })
   const deplacer = async (documents: number[], type: TypeDoc) => {
     setGlisses([])
     if (await tenter(async () => {
-      const r = await envoyer<{ deplaces: number; a_verifier: number }>('/api/documents/deplacer', { documents, type })
-      if (r.deplaces || !r.a_verifier) avertir(r.deplaces ? `${pluriel(r.deplaces, 'document déplacé', 'documents déplacés')} vers « ${nomsType(type)} ».` : 'Rien à déplacer.')
-      if (r.a_verifier) avertir(`${pluriel(r.a_verifier, 'document reste', 'documents restent')} à vérifier : il manque une information.`)
+      const x = await envoyer<{ deplaces: number; a_verifier: number }>('/api/documents/deplacer', { documents, type })
+      if (x.deplaces || !x.a_verifier) avertir(x.deplaces ? `${pluriel(x.deplaces, 'document déplacé', 'documents déplacés')} vers « ${nomsType(type)} ».` : 'Rien à déplacer.')
+      if (x.a_verifier) avertir(`${pluriel(x.a_verifier, 'document reste', 'documents restent')} à vérifier : il manque une information.`)
     })) setChoisis(new Set())
   }
   const creer = (nom: string) => tenter(async () => {
@@ -60,88 +91,115 @@ export function Documents({ depart }: { depart?: string }) {
     if (await tenter(() => envoyer('/api/documents/oublier', { documents: [...choisis] }), `${pluriel(choisis.size, 'document retiré', 'documents retirés')} de Tiroir.`)) setChoisis(new Set())
   }
 
+  // trop d'onglets : les catégories les moins remplies attendent derrière « Voir les autres »
+  const rang = new Map([...etat.categories].sort((a, b) => (classes?.types[b.cle] ?? 0) - (classes?.types[a.cle] ?? 0)).map((c, i) => [c.cle, i]))
+  const deplies = tousOnglets || glisses.length > 0 || etat.categories.length <= ONGLETS_VUS
+  const onglets = deplies ? etat.categories : etat.categories.filter((c) => c.cle === vue || rang.get(c.cle)! < ONGLETS_VUS - 2)
+
+  const colonne = (cle: string, nom: string, montant?: boolean) => (
+    <button type="button" className={montant ? 'a-droite' : ''} aria-pressed={tri === cle} title={tri === cle ? 'Revenir aux derniers reçus' : `Trier par ${nom.toLowerCase()}`} onClick={() => regler({ tri: tri === cle ? 'recent' : cle })}>
+      {nom}{tri === cle && (cle === 'emetteur' ? <ArrowUp size={14} aria-hidden /> : <ArrowDown size={14} aria-hidden />)}
+    </button>
+  )
+
   return (
     <Page
+      large
       titre="Documents"
       sous={valeur && <>{pluriel(valeur.total, 'document')}{valeur.somme !== 0 && `, ${euros(valeur.somme)} TTC de factures`}</>}
       actions={<a className="bouton simple" href={`/api/export.xlsx${parametres({ ...filtres, tri: 'date' })}`} download><Download size={17} aria-hidden />Exporter vers Excel</a>}
     >
       <div className="recherche">
         <Search size={19} aria-hidden />
-        <input type="search" aria-label="Rechercher" placeholder="Un nom, un numéro, un mot du document…" value={q} onChange={(e) => { setQ(e.target.value); setN(PAR_PAGE) }} />
-        {q && <Bouton genre="discret" icone={X} aria-label="Effacer la recherche" onClick={() => setQ('')} />}
-        <select aria-label="Trier" value={tri} onChange={(e) => setTri(e.target.value)}>
-          <option value="recent">Derniers reçus</option>
-          <option value="date">Date du document</option>
-          <option value="emetteur">Expéditeur</option>
-          <option value="montant">Montant</option>
-        </select>
+        <input type="search" aria-label="Rechercher" placeholder="Un nom, un numéro, un mot du document…" value={q} onChange={(e) => regler({ q: e.target.value })} />
+        {q && <Bouton genre="discret" icone={X} aria-label="Effacer la recherche" onClick={() => regler({ q: '' })} />}
       </div>
-      <div className="onglets-papier" role="tablist" aria-label="Filtrer">
+      <div className="intercalaires" role="tablist" aria-label="Catégories">
         <button type="button" role="tab" aria-selected={vue === 'tout'} onClick={() => ouvrir('tout')}>Tout</button>
-        {etat.categories.map((c) => (
-          <button
-            key={c.cle} type="button" role="tab" aria-selected={vue === c.cle} className={glisses.length && c.cle !== vue ? 'cible' : ''} onClick={() => ouvrir(c.cle)}
-            onDragOver={(e) => { if (glisses.length) { e.preventDefault(); e.currentTarget.dataset.survol = '' } }}
-            onDragLeave={(e) => delete e.currentTarget.dataset.survol}
-            onDrop={(e) => { e.preventDefault(); delete e.currentTarget.dataset.survol; if (glisses.length) void deplacer(glisses, c.cle) }}
-          >{c.pluriel}{classes?.types[c.cle] ? <small>{classes.types[c.cle]}</small> : null}</button>
-        ))}
+        {onglets.map((c) => {
+          const Icone = iconeCategorie(c.cle), n = classes?.types[c.cle]
+          return (
+            <button
+              key={c.cle} type="button" role="tab" aria-selected={vue === c.cle} className={`${glisses.length && c.cle !== vue ? 'cible' : ''} ${n ? '' : 'rien'}`} onClick={() => ouvrir(c.cle)}
+              onDragOver={(e) => { if (glisses.length) { e.preventDefault(); e.currentTarget.dataset.survol = '' } }}
+              onDragLeave={(e) => delete e.currentTarget.dataset.survol}
+              onDrop={(e) => { e.preventDefault(); delete e.currentTarget.dataset.survol; if (glisses.length) void deplacer(glisses, c.cle) }}
+            ><Icone size={16} aria-hidden />{c.pluriel}{n ? <small>{n.toLocaleString('fr-FR')}</small> : null}</button>
+          )
+        })}
+        {etat.categories.length > ONGLETS_VUS && !glisses.length && <button type="button" className="ajouter" onClick={() => setTousOnglets(!tousOnglets)}>{tousOnglets ? 'Voir moins' : `Voir ${etat.categories.length - onglets.length} autres`}</button>}
         <button type="button" className="ajouter" onClick={() => setDialogue('nouvelle')}><Plus size={15} aria-hidden />Catégorie</button>
       </div>
-      {classes && (
-        <div className="tiroirs">
-          <select aria-label="Suivi" value={suivi} onChange={(e) => { setSuivi(e.target.value); setN(PAR_PAGE) }}>
-            {ETATS.map(([c, nom]) => <option key={c} value={c}>{nom}</option>)}
-          </select>
-          <select aria-label="Année" value={annee} onChange={(e) => { setAnnee(e.target.value); setN(PAR_PAGE) }}>
-            <option value="">Toutes les années</option>
-            {annee && !classes.annees.some((a) => a.annee === annee) && <option value={annee}>{annee} (0)</option>}
-            {classes.annees.map((a) => <option key={a.annee} value={a.annee}>{a.annee} ({a.n})</option>)}
-          </select>
-          <select aria-label="Expéditeur" value={emetteur} onChange={(e) => { setEmetteur(e.target.value); setN(PAR_PAGE) }}>
-            <option value="">Tous les expéditeurs</option>
-            {emetteur && !classes.emetteurs.some((x) => x.nom === emetteur) && <option value={emetteur}>{emetteur} (0)</option>}
-            {classes.emetteurs.map((x) => <option key={x.nom} value={x.nom}>{x.nom} ({x.n})</option>)}
-          </select>
-          {(annee || emetteur || suivi) && <Bouton genre="discret" icone={X} onClick={() => { setAnnee(''); setEmetteur(''); setSuivi('') }}>Tout afficher</Bouton>}
-          {categorie && categorie.origine !== 'base' && (
-            <span className="gerer">
-              {categorie.origine === 'tiroir' && <small>Créée par Tiroir le {dateCourte(categorie.creee)}</small>}
-              <Bouton genre="discret" icone={PenLine} onClick={() => setDialogue('renommer')}>Renommer</Bouton>
-              <Bouton genre="discret" icone={Trash2} onClick={() => setDialogue('supprimer')}>Supprimer la catégorie…</Bouton>
-            </span>
-          )}
+      <div className="tiroirs">
+        <select aria-label="Suivi" value={suivi} onChange={(e) => regler({ suivi: e.target.value })}>
+          {ETATS.map(([c, nom]) => <option key={c} value={c}>{nom}</option>)}
+        </select>
+        <select aria-label="Année" value={periode} onChange={(e) => regler({ periode: e.target.value })}>
+          <option value="">Toutes les dates</option>
+          {periode && !classes?.annees.some((a) => a.annee === periode) && <option value={periode}>{nomPeriode(periode)}</option>}
+          {classes?.annees.map((a) => <option key={a.annee} value={a.annee}>{a.annee} ({a.n})</option>)}
+        </select>
+        <select aria-label="Expéditeur" value={emetteur} onChange={(e) => regler({ emetteur: e.target.value })}>
+          <option value="">Tous les expéditeurs</option>
+          {emetteur === SANS ? <option value={SANS}>Sans expéditeur</option> : emetteur && !classes?.emetteurs.some((x) => x.nom === emetteur) && <option value={emetteur}>{emetteur} (0)</option>}
+          {classes?.emetteurs.map((x) => <option key={x.nom} value={x.nom}>{x.nom} ({x.n})</option>)}
+        </select>
+        {(periode || emetteur || suivi) && <Bouton genre="discret" icone={X} onClick={() => regler({ periode: '', emetteur: '', suivi: '' })}>Tout afficher</Bouton>}
+        <span className="affichages" role="radiogroup" aria-label="Affichage">
+          {AFFICHAGES.map(([c, nom, Icone]) => (
+            <button key={c} type="button" role="radio" aria-checked={affichage === c} aria-label={nom} title={nom} onClick={async () => {
+              regler({})
+              await tenter(() => api('PUT', '/api/reglages', { affichage: c }))
+              await relire()
+            }}><Icone size={18} aria-hidden /></button>
+          ))}
+        </span>
+      </div>
+      {categorie && categorie.origine !== 'base' && (
+        <div className="gerer">
+          <small>{categorie.origine === 'tiroir' ? `Catégorie créée par Tiroir le ${dateCourte(categorie.creee)}` : 'Votre catégorie'}</small>
+          <Bouton genre="discret" icone={PenLine} onClick={() => setDialogue('renommer')}>Renommer</Bouton>
+          <Bouton genre="discret" icone={Trash2} onClick={() => setDialogue('supprimer')}>Supprimer la catégorie…</Bouton>
         </div>
+      )}
+      {affichage === 'dossiers' && !cherche && (emetteur || periode) && (
+        <div className="fil-dossier"><Bouton genre="discret" icone={ArrowLeft} onClick={() => regler({ emetteur: '', periode: '' })}>Tous les dossiers</Bouton><h2>{[emetteur === SANS ? 'Sans expéditeur' : emetteur, periode && nomPeriode(periode)].filter(Boolean).join(', ')}</h2></div>
       )}
       {vide && cherche && proches && proches.documents.length > 0 ? (
         <section className="proches">
           <p>Aucun document ne contient exactement « {cherche} » ici. Ces passages s’en rapprochent, parmi tous vos documents :</p>
-          <div className="liste">{proches.documents.map((d) => <Source key={d.id} doc={d} extrait={proches.extraits[d.id]} />)}</div>
+          <div className="liste carte">{proches.documents.map((d) => <Source key={d.id} doc={d} extrait={proches.extraits[d.id]} />)}</div>
         </section>
       ) : vide ? (
         <Vide titre={q ? `Rien pour « ${q} »` : 'Aucun document ici'}>
           <p>{q ? 'Essayez un autre mot, ou seulement le début du nom.' : categorie ? 'Tiroir y rangera les prochains. Vous pouvez aussi y glisser des documents depuis un autre onglet.' : 'Déposez des fichiers dans cette fenêtre pour commencer.'}</p>
         </Vide>
-      ) : (
-        <div className="table">
+      ) : enDossiers ? classes && <Dossiers classes={classes} ouvrir={regler} /> : valeur && (
+        <div className={`table ${affichage === 'serree' ? 'serree' : ''}`}>
+          <div className="table-tete">
+            <label className="cocher"><input type="checkbox" checked={toutDansLaPage} ref={(e) => { if (e) e.indeterminate = !toutDansLaPage && docs.some((d) => choisis.has(d.id)) }} onChange={() => cocher(docs.map((d) => d.id), !toutDansLaPage)} aria-label="Tout choisir dans cette page" /></label>
+            {colonne('emetteur', 'Expéditeur')}
+            <span className="table-date">{colonne('date', 'Date')}</span>
+            <span className="table-suivi">Suivi</span>
+            {colonne('montant', 'Montant', true)}
+          </div>
           {docs.map((d) => (
             <div
               key={d.id} className={`table-ligne ${choisis.has(d.id) ? 'choisie' : ''}`} title={`${d.origine}, reçu le ${moment(d.recu)}`} draggable
               onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', titreDoc(d)); setGlisses(choisis.has(d.id) ? [...choisis] : [d.id]) }}
               onDragEnd={() => setGlisses([])}
             >
-              <button type="button" className="table-lien" onClick={() => aller(`/document/${d.id}`)} aria-label={`Ouvrir ${titreDoc(d)}`} />
-              <label className="cocher"><input type="checkbox" checked={choisis.has(d.id)} onChange={() => cocher(d.id)} aria-label={`Choisir ${titreDoc(d)}`} /></label>
-              <IconeType type={d.type} />
-              <span className="ligne-doc-texte"><strong>{titreDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? detailDoc(d) : d.origine}</small>{valeur?.extraits?.[d.id] && <Trouve t={valeur.extraits[d.id]!} />}</span>
+              <button type="button" className="table-lien" onClick={() => ouvrirDoc(d)} aria-label={`Ouvrir ${titreDoc(d)}`} />
+              <label className="cocher"><input type="checkbox" checked={choisis.has(d.id)} onChange={() => cocher([d.id], !choisis.has(d.id))} aria-label={`Choisir ${titreDoc(d)}`} /></label>
+              <IconeType type={d.type} taille={affichage === 'serree' ? 15 : 18} />
+              <span className="ligne-doc-texte"><strong>{titreDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? detailDoc(d) : d.origine}</small>{valeur.extraits?.[d.id] && <Trouve t={valeur.extraits[d.id]!} />}</span>
               <span className="table-date">{dateCourte(d.date_document)}</span>
               <span className="table-suivi">
                 {d.statut === 'classe' && d.suivi ? (
                   <button
                     type="button" className={`pastille u-${d.suivi}`} disabled={!SUITE[d.suivi]}
                     title={d.suivi === 'a_payer' ? 'Marquer comme payée' : d.suivi === 'payee' ? 'Remettre à payer' : undefined}
-                    onClick={() => tenter(() => envoyer(`/api/documents/${d.id}/suivi`, { suivi: SUITE[d.suivi!] }), d.suivi === 'a_payer' ? 'Facture marquée comme payée.' : 'Facture remise à payer.')}
+                    onClick={() => void suivre(d, SUITE[d.suivi!]!)}
                   >{SUIVIS[d.suivi]}</button>
                 ) : d.statut !== 'classe' && <Pastille statut={d.statut} />}
               </span>
@@ -150,10 +208,19 @@ export function Documents({ depart }: { depart?: string }) {
           ))}
         </div>
       )}
-      {valeur && valeur.total > docs.length && <div className="rangee centre"><Bouton onClick={() => setN(Math.min(n + PAR_PAGE, 200))}>Afficher la suite</Bouton></div>}
+      {valeur && !enDossiers && pages > 1 && (
+        <nav className="pages" aria-label="Pages">
+          <small>{(page * parPage + 1).toLocaleString('fr-FR')} à {(page * parPage + docs.length).toLocaleString('fr-FR')} sur {valeur.total.toLocaleString('fr-FR')}</small>
+          <Bouton genre="discret" icone={ArrowLeft} disabled={!page} aria-label="Page précédente" title="Page précédente" onClick={() => feuilleter(page - 1)} />
+          {numeros(page, pages).map((n, i) => (n === null ? <span key={`s${i}`}>…</span> : <button key={n} type="button" aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n + 1}`} onClick={() => feuilleter(n)}>{n + 1}</button>))}
+          <Bouton genre="discret" icone={ArrowRight} disabled={page >= pages - 1} aria-label="Page suivante" title="Page suivante" onClick={() => feuilleter(page + 1)} />
+        </nav>
+      )}
       {choisis.size > 0 && (
         <div className="selection" role="region" aria-label="Documents choisis">
           <strong>{pluriel(choisis.size, 'document choisi', 'documents choisis')}</strong>
+          {valeur && toutDansLaPage && valeur.total > choisis.size && choisis.size < MAX_CHOISIS && <button type="button" className="lien" onClick={() => void toutChoisir()}>{valeur.total > MAX_CHOISIS ? 'Choisir les 1 000 premiers' : `Choisir les ${valeur.total.toLocaleString('fr-FR')} de la liste`}</button>}
+          <span className="pousse" />
           <ChoixCategorie nom="Déplacer vers" valeur="" vide="Déplacer vers…" changer={(t) => t && void deplacer([...choisis], t)} />
           <Bouton genre="discret" icone={Trash2} onClick={() => setDialogue('retirer')}>Retirer de Tiroir…</Bouton>
           <Bouton genre="discret" icone={X} aria-label="Ne plus rien choisir" onClick={() => setChoisis(new Set())} />
@@ -164,6 +231,43 @@ export function Documents({ depart }: { depart?: string }) {
       {dialogue === 'supprimer' && categorie && <SupprimerCategorie categorie={categorie} fermer={() => setDialogue(null)} apres={ouvrir} />}
       {dialogue === 'retirer' && <Retirer combien={choisis.size} valider={retirer} fermer={() => setDialogue(null)} />}
     </Page>
+  )
+}
+
+const DOSSIERS_VUS = 60
+/** Beaucoup de documents : on part d'une vue d'ensemble, un dossier par expéditeur ou par mois. */
+function Dossiers({ classes, ouvrir }: { classes: Classement; ouvrir: (x: Partial<Regard>) => void }) {
+  const [par, setPar] = useState<'emetteur' | 'mois'>('emetteur')
+  const [tous, setTous] = useState(false)
+  const groupes: [string, { cle: string; nom: string; n: number; detail?: string }[]][] = par === 'emetteur'
+    ? [['', [
+      ...classes.emetteurs.map((x) => ({ cle: x.nom, nom: x.nom, n: x.n, detail: x.dernier ? `Dernier : ${dateCourte(x.dernier)}` : undefined })),
+      ...(classes.sans_emetteur ? [{ cle: SANS, nom: 'Sans expéditeur', n: classes.sans_emetteur }] : []),
+    ]]]
+    : classes.annees.map((a) => [a.annee, classes.mois.filter((m) => m.mois.startsWith(a.annee)).map((m) => ({ cle: m.mois, nom: majuscule(mois(m.mois, true).split(' ')[0]!), n: m.n }))])
+  const total = groupes.reduce((s, [, l]) => s + l.length, 0)
+  let reste = tous ? total : DOSSIERS_VUS
+  return (
+    <div className="vue-dossiers">
+      <Choix nom="Un dossier par" valeur={par} options={[['emetteur', 'Par expéditeur'], ['mois', 'Par mois']]} changer={(v) => { setPar(v); setTous(false) }} />
+      {groupes.map(([titre, l]) => {
+        const vus = l.slice(0, reste)
+        reste -= vus.length
+        return vus.length > 0 && (
+          <section key={titre}>
+            {titre && <h2>{titre}</h2>}
+            <div className="dossiers">
+              {vus.map((d) => (
+                <button key={d.cle} type="button" className="dossier" onClick={() => ouvrir(par === 'emetteur' ? { emetteur: d.cle } : { periode: d.cle })}>
+                  <Folder size={20} aria-hidden /><span className="ligne-doc-texte"><strong>{d.nom}</strong>{d.detail && <small>{d.detail}</small>}</span><b>{d.n.toLocaleString('fr-FR')}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        )
+      })}
+      {!tous && total > DOSSIERS_VUS && <div className="rangee centre"><Bouton onClick={() => setTous(true)}>Afficher les {(total - DOSSIERS_VUS).toLocaleString('fr-FR')} autres dossiers</Bouton></div>}
+    </div>
   )
 }
 
