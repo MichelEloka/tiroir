@@ -179,6 +179,20 @@ def test_page_ia_selon_l_ordinateur(tmp_path):
             attendre(lambda: not DONNEES.exists() and registre(FICHE, "DisplayVersion") is None, 30)
 
 
+def test_choix_d_un_dossier(programme=RACINE / "installeur/construction/Tiroir/Tiroir.exe"):
+    """La bibliothèque de fenêtres change avec Python : elle doit marcher aussi une fois l'application fabriquée."""
+    from fenetre_installateur import fermer_dialogue
+
+    commande = [programme] if isinstance(programme, Path) else programme
+    p = subprocess.Popen([*commande, "--role=dialogue", "Dossier d’essai", str(RACINE)], env=PROPRE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        fermer_dialogue(p.pid, "Dossier d’essai")
+        sortie, erreur = p.communicate(timeout=20)
+        assert p.returncode == 0 and sortie.strip() == b"", erreur
+    finally:
+        p.kill()
+
+
 def test_tiroir_se_met_a_jour_depuis_ses_versions_publiees(tmp_path):
     """La version installée trouve la nouvelle, la reçoit, se remplace, se rouvre et dit ce qui a changé. En cas d'échec, l'ancienne se rouvre."""
     from faux_github import faux_github

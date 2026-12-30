@@ -94,6 +94,12 @@ def refuser_message(pid: int, texte: str, photo=None) -> None:
     u.PostMessageW(P(h), WM_COMMAND, 2, 0)
 
 
+def fermer_dialogue(pid: int, titre: str) -> None:
+    """Attend une boîte de dialogue de Windows, puis la ferme sans rien choisir."""
+    h = _attendre(lambda: (h := _fenetre(pid)) and _texte(h) == titre and h, 20, f"la fenêtre « {titre} » ne s'ouvre pas")
+    u.PostMessageW(P(h), 0x10, 0, 0)
+
+
 def photo_fenetre(pid: int, fichier) -> bool:
     if h := _fenetre(pid):
         _photo(h, fichier)

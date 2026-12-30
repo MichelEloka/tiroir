@@ -7,7 +7,7 @@ from pathlib import Path
 import pefile
 
 A_LIVRER = ("msvcp140", "vcruntime140", "concrt140", "vcomp140", "vccorlib140", "mfc", "python", "libomp")
-systeme = {f.name.lower() for f in Path(os.environ["SystemRoot"], "System32").glob("*.dll")}
+systeme = {f.name.lower() for f in Path(os.environ["SystemRoot"], "System32").iterdir() if f.suffix.lower() in (".dll", ".drv")}
 
 
 def importees(f: Path) -> set[str]:
