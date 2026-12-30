@@ -110,9 +110,9 @@ def test_l_ia_recoit_l_echange_date_mais_pas_les_anciens_totaux(rempli, monkeypa
     dater(rempli, c, "2026-11-02")
     poser(rempli, "Combien reste-t-il à payer ?")
     _, _, tete = poser(rempli, "Les travaux de voirie finissent quand ?")
-    envoi = vus[-1][-1]["content"]
+    envoi = vus[-2][-1]["content"]  # la suite de la réponse est demandée ensuite
     assert "Échange du 2 novembre 2026 à" in envoi and "du 11 au 15 janvier" in envoi and "reste à payer" not in envoi.lower()
-    assert [m["role"] for m in vus[-1]] == ["system", "user"] and tete["souvenirs"][0]["conversation"] == c  # nouvelle conversation : pas de suite de l'autre
+    assert [m["role"] for m in vus[-2]] == ["system", "user"] and tete["souvenirs"][0]["conversation"] == c  # nouvelle conversation : pas de suite de l'autre
     assert all(s["genre"] in ("ia", "note") for s in tete["souvenirs"])
 
 

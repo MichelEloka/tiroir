@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS passages(
 CREATE INDEX IF NOT EXISTS i_passages ON passages(document);
 CREATE INDEX IF NOT EXISTS i_sans_vecteur ON passages(id) WHERE vecteur IS NULL;
 CREATE INDEX IF NOT EXISTS i_resumes ON passages(document) WHERE rang=-1;
+CREATE INDEX IF NOT EXISTS i_noms ON passages(document) WHERE rang=-2;
 CREATE VIRTUAL TABLE IF NOT EXISTS passages_mots USING fts5(texte, content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS categories(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, origine TEXT NOT NULL, creee TEXT NOT NULL, vers TEXT);
 CREATE TABLE IF NOT EXISTS titres(titre TEXT PRIMARY KEY, categorie TEXT NOT NULL);
@@ -77,6 +79,11 @@ EVOLUTIONS: list[str] = [
 ]
 
 
+def nom_actuel(d: dict) -> str:
+    """Le nom donné par Tiroir, ou le nom d'origine tant que le document n'est pas rangé."""
+    return Path(d["sortie"]).name if d["sortie"] else d["origine"]
+
+
 class DonneesTropRecentes(Exception):
     """La base vient d'une version plus récente : l'ouvrir pourrait l'abîmer."""
 
@@ -85,6 +92,8 @@ LEGERES = (
     "id, origine, source, statut, suivi, methode, doutes, type, date_document, emetteur, numero, objet, date_echeance, "
     "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite, date_fichier, courriel, regle, resume"
 )
+
+NOMS = -2  # rang du passage qui garde les deux noms d'un document
 
 DEFAUTS = {
     "pret": False,
@@ -98,10 +107,11 @@ DEFAUTS = {
     "alerte_jours": 7,
     "theme": "auto",
     "affichage": "liste",  # des documents : « liste », « serree » ou « dossiers »
+    "noms": "tiroir",  # des fichiers affichés : « tiroir » (nouveau nom) ou « origine »
     "maj": {"auto": True, "vue": "", "reportee": "", "tentee": ""},  # versions lue et en cours d'installation, jour du dernier « Plus tard »
     "dernier_passage": None,
     "regles": [],  # règles de nom de l'utilisateur, voir regles_nom.py
-    "messagerie": {"actif": False, "client": "", "filtres": [], "tous": False, "texte": False, "remonter": 7, "frequence": {"mode": "continu", "heure": "20:00", "jour": 0}},
+    "messagerie": {"actif": False, "client": "", "surveiller": "deux", "filtres": [], "tous": False, "texte": False, "remonter": 7, "frequence": {"mode": "continu", "heure": "20:00", "jour": 0}},
     "passages": {},  # dernier passage de chaque règle et de la messagerie
 }
 
@@ -116,6 +126,7 @@ class Base:
         self.verrou, self.fichier, self.categories = threading.RLock(), fichier, Categories(self)
         self.c = sqlite3.connect(fichier, check_same_thread=False, isolation_level=None)
         self.c.row_factory = sqlite3.Row
+        self.c.create_function("nom_de", 1, lambda chemin: Path(chemin).name, deterministic=True)  # pour trier par nom
         try:
             self._mettre_a_jour(fichier)
         except BaseException:
@@ -215,6 +226,18 @@ class Base:
                 "INSERT INTO recherche(rowid,nom,emetteur,numero,objet,texte) VALUES(?,?,?,?,?,?)",
                 (ident, nom, d["emetteur"] or "", d["numero"] or "", d["objet"] or "", d["texte"]),
             )
+        self.nommer(ident, d)
+
+    def nommer(self, ident: int, d: dict) -> None:
+        """Garde les deux noms avec les passages : une question peut citer l'ancien comme le nouveau, même d'un document illisible."""
+        noms = " / ".join(dict.fromkeys(" ".join(re.split(r"[\s_-]+", Path(n).stem)) for n in (nom_actuel(d), d["origine"])))
+        with self.verrou, nullcontext() if self.c.in_transaction else self.transaction():
+            if self.un("SELECT 1 FROM passages WHERE document=? AND rang=-2 AND texte=?", ident, noms):
+                return
+            self.ecrire("DELETE FROM passages_mots WHERE rowid IN (SELECT id FROM passages WHERE document=? AND rang=-2)", ident)
+            self.ecrire("DELETE FROM passages WHERE document=? AND rang=-2", ident)
+            i = self.ecrire("INSERT INTO passages(document,rang,page,texte,segments) VALUES(?,?,0,?,'[]')", ident, NOMS, noms)
+            self.ecrire("INSERT INTO passages_mots(rowid,texte) VALUES(?,?)", i, noms)
 
     def noter(self, ident: int | None, action: str) -> None:
         self.ecrire("INSERT INTO journal(document,quand,action) VALUES(?,?,?)", ident, maintenant(), action)

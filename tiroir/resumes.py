@@ -40,7 +40,17 @@ ARGENT = re.compile(r"\d\s*(?:€|euros?\b|%)|\bTTC\b|\bHT\b|\bTVA\b")
 SITUATION = re.compile(  # ce que seul Tiroir peut affirmer : combien, payé ou non, en retard ou non
     r" (?:payee?s?|payer|regle(?:e|s|es|r)?|impayee?s?|retards?|echeances?|dues?|dus|totale?|totaux|sommes?|montants?|urgente?s?|priorite|prioritaires?"
     rf"|(?:{'|'.join(LETTRES[2:])}|\d+|plusieurs|autres|derniere?s?) (?:documents?|factures?|devis|courriers?|contrats?|fichiers?|lettres?)) ")
-AMORCE = re.compile(r"^(?:Ce|Le) (?:document|courrier|texte)(?: de [^,.]{2,40}?)? (?:annonce|informe|indique|précise|stipule|confirme|explique|signale)(?: (?:à|la|le) [^,.]{2,40}?)? qu(?:e |['’])(\w)|^Il s['’]agit d(?:e la |e l['’]|u |['’]une? |es? )(\w)", re.IGNORECASE)
+AMORCE = re.compile(r"^(?:Ce|Le) (?:document|courrier|texte)(?: de [^,.]{2,40}?)? (?:annonce|informe|indique|précise|mentionne|stipule|confirme|explique|signale)(?: également| aussi)?(?: (?:à|la|le) [^,.]{2,40}?)? qu(?:e |['’])(\w)|^Il s['’]agit d(?:e la |e l['’]|u |['’]une? |es? )(\w)", re.IGNORECASE)
+AVEU = re.compile(  # le modèle dit qu'il ne sait pas ; ou meuble, avec « le document ne précise pas si… », souvent à tort
+    r" (?:ne|n) (?:\w+ ){0,3}?(?:precis|mention|indiqu|contien|donn|figur|trouv|specifi|dit|dis|parl|fourni|peu[xt]|sai[st]|permet)\w* |\bsans (?:\w+ )?(?:precis|mention|indiqu|specifi)\w* "
+    r"| pas (?:\w+ )?(?:mentionn|precis|indiqu|specifi|explicit)\w* | aucune? (?:\w+ )?(?:information|mention|precision|indication|detail|donnee|document)s? | pas d (?:information|indication|mention|precision)")
+CONSEIL = re.compile(r" (?:conseill\w*|recommand\w*|n hesitez|veillez|pensez|assurez vous|verifie[zr]|il est important) ")
+QUEUE = re.compile(r",? (?:mais|cependant|sans)\b(?!.* (?:mais|cependant|sans) ).*$")
+# Le fichier est déjà cité dans la réponse : inutile de le redire à chaque phrase.
+RESTES = [re.compile(m, re.IGNORECASE) for m in (
+    r"^Madame, Monsieur, ", r"\s*[(\[][^()\[\]]*(?:\.\w{3,4}\b|page \d)[^()\[\]]*[)\]]", r"(?<=document )[«*\s]*[\w-]+\.\w{3,4}[»*\s]*", r"(?<=[.!?])\s*(?:fichier|source)?[\s:«*]*[\w-]+\.\w{3,4}[\s»*]*(?:, page \d+)?\.?$")]
+FICHIER = re.compile(r"\.(?:pdf|jpe?g|png|tiff?|docx?|xlsx?|odt|ods|pptx?|txt|eml|msg)\b|\bpage \d|\b(?:reçue?|daté) le \d", re.IGNORECASE)
+NEUTRES = set("docume courri lettre fichie precis mentio indiqu egalem aussi cette votre vos vous nous avec pour dans donc ainsi elle elles cela celui celle sont etre avoir doit devez peut pouvez sera seront selon lors leur leurs tout toute toutes tous plus pendan concer unique supple sans apres avant aupres specif propos permet meme peuven chaque comme afin tant".split())
 PHRASES = re.compile(r"(?<=[.!?…])\s+(?=[A-ZÀ-Ý«])|\n+")
 
 
@@ -109,6 +119,11 @@ def verifier(resume: str, *preuves: str) -> str:
     return " ".join(gardees)
 
 
+def _racines(texte: str) -> set[str]:
+    """Mots porteurs de sens, sans leur terminaison, et nombres."""
+    return {m[:6] for m in cle(texte).split() if m.isdigit() or len(m) > 3} - NEUTRES
+
+
 def fidele(phrase: str, texte: str) -> bool:
     """Presque tous ses mots sont dans le document. Un modèle qui brode ajoute « désinfection » à un simple « nettoyage »."""
     lus = {m[:6] for m in cle(texte).split()}
@@ -125,18 +140,41 @@ def ecrire(ia: Ia, texte: str, connu: str, achat: bool = False) -> str:
     phrase = PHRASES.split(verifier(brut, texte, connu))[0]
     if ARGENT.search(phrase):
         return ""
-    vendus = [x for x in re.split(r", (?:et )?| et ", phrase.rstrip(".")) if fidele(x, texte)]
+    vendus = list({cle(x): x for x in re.split(r", (?:et )?| et ", phrase.rstrip(".")) if fidele(x, texte)}.values())
     return f"{vendus[0][0].upper()}{enumerer(vendus)[1:]}." if vendus else ""
 
 
-def phrases_sures(bouts: Iterator[str], *preuves: str) -> Iterator[str]:
-    """Laisse passer, au fil de l'eau, les seules phrases qui parlent du contenu. Les comptes, les montants et les retards sont dits par Tiroir."""
+def _phrases(bouts: Iterator[str]) -> Iterator[str]:
+    """Phrases complètes d'un texte qui s'écrit, chacune une seule fois, sans puces ni mise en forme."""
     attente, dites = "", set()
     for bout in chain(bouts, ["\n"]):
         attente += bout
         *completes, attente = PHRASES.split(attente) if PHRASES.search(attente) else [attente]
         for p in completes:
             p = " ".join(re.sub(r"[*_#`]+|^\s*[-•]\s*", "", p).split())
-            if p[-1:] in (".", "!", "?", "…", "»") and len(p) > 12 and cle(p) not in dites and not SITUATION.search(f" {cle(p)} ") and not ARGENT.search(p) and not inventes(p, *preuves, stricte=True):
+            if p[-1:] in (".", "!", "?", "…", "»") and len(p) > 12 and cle(p) not in dites:
                 dites.add(cle(p))
                 yield p
+
+
+def phrases_sures(bouts: Iterator[str], *preuves: str) -> Iterator[str]:
+    """Laisse passer, au fil de l'eau, les seules phrases qui parlent du contenu. Les comptes, les montants et les retards sont dits par Tiroir."""
+    return (p for p in _phrases(bouts) if not SITUATION.search(f" {cle(p)} ") and not ARGENT.search(p) and not inventes(p, *preuves, stricte=True))
+
+
+def phrases_neuves(bouts: Iterator[str], reponse: str, documents: str) -> Iterator[str]:
+    """La suite d'une réponse : seulement ce qui est écrit dans les documents et n'a pas encore été dit."""
+    dits, lus = _racines(reponse), _racines(documents)
+    for p in _phrases(bouts):
+        for motif in RESTES:
+            p = motif.sub("", p)
+        fin = QUEUE.search(p)
+        if fin and AVEU.search(f" {cle(fin[0])} "):  # « …, mais il ne précise pas si… » : le début reste vrai
+            p = p[: fin.start()] + "."
+        p = AMORCE.sub(lambda m: (m[1] or m[2]).upper(), p)
+        mots, c = _racines(p), f" {cle(p)} "
+        neufs = mots - dits
+        if FICHIER.search(p) or AVEU.search(c) or CONSEIL.search(c) or inventes(p, documents, stricte=True) or len(neufs) < max(2, 0.3 * len(mots)) or len(mots & lus) < 0.75 * len(mots):
+            continue
+        dits |= mots
+        yield p

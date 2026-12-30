@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, assistant, catalogue, messagerie, nommage, regles, regles_nom, resumes, systeme, tableau, tableur
+from . import __version__, assistant, catalogue, messagerie, nommage, partage, regles, regles_nom, resumes, systeme, tableau, tableur
 from .base import maintenant
 from .telechargement import Refuse
 from .traitement import Tiroir
@@ -69,6 +69,7 @@ def nuage(chemin: str) -> str:
 class Actions:
     def __init__(self, t: Tiroir, quitter):
         self.t, self.quitter_service = t, quitter
+        self.ecriture = threading.Lock()  # un seul changement de réglages à la fois
 
     # ---- état général
 
@@ -236,7 +237,14 @@ class Actions:
         return {}
 
     def montrer(self, req, ident) -> dict:
-        systeme.montrer(self._fichier(ident))
+        """Ouvre le dossier du document : celui où Tiroir l'a rangé, ou celui de l'original."""
+        if req.json().get("original") is True:
+            f = Path(self._doc(ident)["chemin"])
+            if not f.is_file():
+                raise Refus(404, "Le fichier d'origine a été déplacé ou supprimé.")
+            systeme.montrer(f)
+        else:
+            systeme.montrer(self._fichier(ident))
         return {}
 
     def fichier(self, req, ident) -> Fichier:
@@ -324,14 +332,19 @@ class Actions:
             raise Refus(400, str(e) if isinstance(e, ValueError) else "Règle illisible.") from None
 
     def regles(self, req) -> dict:
-        nouvelles, r = self._regles(req.json().get("regles")), self.t.base.reglages()
+        corps = req.json()
+        with self.ecriture:
+            return {"regles": self._poser_regles(self._regles(corps.get("regles")))}
+
+    def _poser_regles(self, nouvelles: list[dict]) -> list[dict]:
+        r = self.t.base.reglages()
         avant, passages = {x["id"]: x["frequence"] for x in r["regles"]}, dict(r["passages"])
         for x in nouvelles:
             if x["frequence"] and x["frequence"] != avant.get(x["id"]):  # « chaque lundi » commence lundi, pas tout de suite
                 passages[str(x["id"])] = maintenant()
         self.t.base.regler(regles=nouvelles, passages=passages)
         self.t.recalculer()
-        return {"regles": nouvelles}
+        return nouvelles
 
     def essayer_regle(self, req) -> dict:
         """Ce que la règle ferait, sans rien toucher : fichiers qui attendent et documents déjà rangés."""
@@ -358,27 +371,41 @@ class Actions:
     # ---- messagerie
 
     def messagerie(self, req) -> dict:
-        r = self.t.base.reglages()
         if req.command == "PUT":
-            corps, c = req.json(), r["messagerie"]
-            if set(corps) - set(c):
-                raise Refus(400, "Réglage de messagerie inconnu.")
-            nouveau = {**c, **corps}
-            try:
-                nouveau["filtres"] = messagerie.verifier_filtres(nouveau["filtres"])
-                nouveau["frequence"] = regles_nom.verifier_frequence(nouveau["frequence"])
-            except ValueError as e:
-                raise Refus(400, str(e)) from None
-            for x in ("actif", "tous", "texte"):
-                nouveau[x] = nouveau[x] is True
-            nouveau["remonter"] = max(1, min(int(nouveau["remonter"]), 366))
-            if nouveau["actif"] and nouveau["client"] not in [x["id"] for x in messagerie.clients() if x["utilisable"]]:
-                raise Refus(400, "Cette messagerie n'est pas sur cet ordinateur.")
-            self.t.base.regler(messagerie=nouveau)
-            if any(nouveau[x] != c[x] for x in ("actif", "client", "filtres", "tous", "texte", "remonter")):
-                self.t.messagerie.reprendre()
-            self.t.recalculer()
+            corps = req.json()
+            with self.ecriture:
+                c = self.t.base.reglages()["messagerie"]
+                if set(corps) - set(c):
+                    raise Refus(400, "Réglage de messagerie inconnu.")
+                nouveau = self._messagerie_sure({**c, **corps})
+                if nouveau["actif"] and nouveau["client"] not in [x["id"] for x in messagerie.clients() if x["utilisable"]]:
+                    raise Refus(400, "Cette messagerie n'est pas sur cet ordinateur.")
+                self._poser_messagerie(nouveau, c)
         return {"clients": messagerie.clients(), "reglages": self.t.base.reglages()["messagerie"], "etat": self.t.messagerie.etat()}
+
+    @staticmethod
+    def _messagerie_sure(m: dict) -> dict:
+        try:
+            m = {**m, "filtres": messagerie.verifier_filtres(m["filtres"], m["surveiller"]), "frequence": regles_nom.verifier_frequence(m["frequence"])}
+        except ValueError as e:
+            raise Refus(400, str(e)) from None
+        return {**m, **{x: m[x] is True for x in ("actif", "tous", "texte")}, "remonter": max(1, min(int(m["remonter"]), 366))}
+
+    def _poser_messagerie(self, m: dict, avant: dict) -> None:
+        self.t.base.regler(messagerie=m)
+        if any(m[x] != avant[x] for x in ("actif", "client", "surveiller", "filtres", "tous", "texte", "remonter")):
+            self.t.messagerie.reprendre()
+        self.t.recalculer()
+
+    def essayer_filtre(self, req) -> dict:
+        """Une ligne essayée sur une adresse ou un titre écrits à la main, depuis l'aide."""
+        c = req.json()
+        titre, texte = c.get("champ") == "titre", str(c.get("texte") or "")[:500]
+        try:
+            f = messagerie.verifier_filtres([{"titre" if titre else "expediteur": c.get("cherche"), "motif": c.get("motif") is True}])
+        except ValueError as e:
+            return {"pris": False, "erreur": str(e)}
+        return {"pris": bool(f and texte.strip()) and messagerie.convient(f[0], texte, texte, texte), "erreur": ""}
 
     def relever(self, req) -> dict:
         if not self.t.base.reglages()["messagerie"]["actif"]:
@@ -421,8 +448,15 @@ class Actions:
         return {"documents": self.t.analyser_ailleurs(d), "messagerie": False}
 
     def reglages(self, req) -> dict:
-        corps, r = req.json(), self.t.base.reglages()
-        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "affichage", "pret", "ia", "maj"}
+        corps = req.json()
+        with self.ecriture:  # deux changements au même instant : le second part du premier
+            nouveau = self._reglages_surs(corps, self.t.base.reglages())
+            self.t.base.regler(**{c: nouveau[c] for c in corps})
+        self.t.recalculer()
+        return self.etat(req)
+
+    def _reglages_surs(self, corps: dict, r: dict) -> dict:
+        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "affichage", "noms", "pret", "ia", "maj"}
         if inconnus := set(corps) - permis:
             raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
         nouveau = {**r, **corps}
@@ -440,15 +474,51 @@ class Actions:
             nouveau["frequence"], nouveau["modele"] = regles_nom.verifier_frequence(nouveau["frequence"]), regles_nom.verifier_modele(nouveau["modele"])
         except ValueError as e:
             raise Refus(400, str(e)) from None
-        for c, choix in (("theme", ("auto", "clair", "sombre")), ("affichage", ("liste", "serree", "dossiers"))):
+        for c, choix in (("theme", ("auto", "clair", "sombre")), ("affichage", ("liste", "serree", "dossiers")), ("noms", ("tiroir", "origine"))):
             if nouveau[c] not in choix:
                 raise Refus(400, "Affichage inconnu.")
         nouveau["coeurs"] = max(0, min(int(nouveau["coeurs"]), systeme.psutil.cpu_count() or 1))
         nouveau["alerte_jours"] = max(1, min(int(nouveau["alerte_jours"]), 60))
         nouveau["mes_noms"] = [str(n).strip()[:80] for n in nouveau["mes_noms"] if str(n).strip()][:10]
-        self.t.base.regler(**{c: nouveau[c] for c in corps})
+        return nouveau
+
+    def exporter_reglages(self, req) -> Donnees:
+        return Donnees(partage.exporter(self.t.base, __version__, maintenant()), "application/json", f"Reglages-Tiroir_{date.today().isoformat()}.json")
+
+    def importer_reglages(self, req) -> dict:
+        """Sans « groupes » : dit ce que contient le fichier, sans rien changer. Tout est contrôlé avant la première écriture."""
+        with self.ecriture:
+            contenu = self._importer(req.json())
+        if contenu:
+            return contenu
         self.t.recalculer()
         return self.etat(req)
+
+    def _importer(self, c: dict) -> dict | None:
+        try:
+            f = partage.ouvrir(c.get("contenu"))
+            voulus = c.get("groupes")
+            g = f["groupes"] if voulus is None else {x: v for x, v in f["groupes"].items() if x in voulus}
+            r, noms = self.t.base.reglages(), partage.categories(f["groupes"])
+            corps = partage.reglages(g, r)
+            prets = self._reglages_surs(corps, r)
+            regles_ = regles_nom.verifier(partage.regles(g, r, {x: x for x in noms}), {**self.t.base.categories.toutes(), **noms})
+            if "messagerie" in g:
+                prets["messagerie"] = self._messagerie_sure(partage.messagerie(g, r))
+        except ValueError as e:
+            raise Refus(400, str(e)) from None
+        except (TypeError, AttributeError, KeyError):
+            raise Refus(400, "Ce fichier est abîmé : il n'a pas été chargé.") from None
+        if voulus is None:
+            return {"date": f["date"], "groupes": partage.decrire(g, prets, regles_[len(r["regles"]):] or r["regles"])}
+        utiles = {x for y in g.get("regles", []) for x in (y.get("categorie"), y["si"].get("type"))}
+        vers = {x: self.t.base.categories.trouver(n) or self.t.base.categories.creer(n) for x, n in noms.items() if "categories" in g or x in utiles}
+        self.t.base.regler(**{x: prets[x] for x in corps})
+        if "regles" in g:
+            self._poser_regles(self._regles(partage.regles(g, r, vers)))
+        if "messagerie" in g:
+            self._poser_messagerie(prets["messagerie"], r["messagerie"])
+        return None
 
     @staticmethod
     def _verifier_dossiers(entree: str, sortie: str) -> None:
@@ -467,11 +537,7 @@ class Actions:
             raise Refus(400, "Le dossier d'entrée doit être en dehors du dossier de sortie.")
 
     def apercu_nom(self, req) -> dict:
-        exemple = {
-            "type": "facture", "date_document": "2026-12-15", "emetteur": "Fournisseur A", "numero": "F2451",
-            "objet": "Entretien chaudière", "total_ttc": 248.4, "date_echeance": "2027-01-14",
-        }
-        c = req.json()
+        c, exemple = req.json(), partage.EXEMPLE
         if c.get("document"):  # fiche en cours de correction : les règles de l'utilisateur comptent aussi
             d = {**self._doc(c["document"]), **self._champs(c.get("champs") or {})}
             nom, dossier, regle = self.t.nommer(d)
@@ -490,9 +556,19 @@ class Actions:
         return {"chemin": systeme.choisir_dossier(str(c.get("titre") or "Choisir un dossier"), depart)}
 
     def ouvrir_dossier(self, req) -> dict:
-        r = self.t.base.reglages()
+        r, lieu = self.t.base.reglages(), req.json().get("lieu")
         lieux = {"entree": r["entree"], "sortie": r["sortie"], "modeles": str(self.t.dossier / "modeles")}
-        chemin = lieux.get(req.json().get("lieu"))
+        chemin = lieux.get(lieu)
+        if lieu == "documents":  # le dossier le plus précis qui contient tous ceux de la liste affichée
+            rangees = {str(Path(d["sortie"]).parent) for d in tableau.lister(self.t.base, self._filtres(req.q), 100_000)["documents"] if d["sortie"]}
+            if not rangees:
+                raise Refus(404, "Aucun de ces documents n'est encore rangé dans un dossier.")
+            try:
+                chemin = os.path.commonpath(rangees)
+            except ValueError:  # sur deux disques
+                chemin = r["sortie"]
+            if len(rangees) > 1 and not Path(chemin).is_relative_to(r["sortie"]):  # rangés à plusieurs endroits
+                chemin = r["sortie"]
         if not chemin or not Path(chemin).is_dir():
             raise Refus(404, "Ce dossier est introuvable.")
         systeme.ouvrir(Path(chemin))
@@ -668,9 +744,9 @@ ROUTES = [
     ("POST", r"/api/documents/deplacer", "deplacer"), ("POST", r"/api/documents/oublier", "oublier"),
     ("POST", r"/api/categories", "creer_categorie"), ("POST", r"/api/categories/([\w-]+)", "changer_categorie"), ("DELETE", r"/api/categories/([\w-]+)", "changer_categorie"),
     ("PUT", r"/api/regles", "regles"), ("POST", r"/api/regles/essai", "essayer_regle"), ("POST", r"/api/regles/(\d+)/appliquer", "appliquer_regle"),
-    ("GET", r"/api/messagerie", "messagerie"), ("PUT", r"/api/messagerie", "messagerie"), ("POST", r"/api/messagerie/relever", "relever"),
+    ("GET", r"/api/messagerie", "messagerie"), ("PUT", r"/api/messagerie", "messagerie"), ("POST", r"/api/messagerie/relever", "relever"), ("POST", r"/api/messagerie/essayer", "essayer_filtre"),
     ("POST", r"/api/import", "importer"), ("GET", r"/api/tableau", "tableau"), ("POST", r"/api/analyser", "analyser"),
-    ("PUT", r"/api/reglages", "reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
+    ("PUT", r"/api/reglages", "reglages"), ("GET", r"/api/reglages\.json", "exporter_reglages"), ("POST", r"/api/reglages/importer", "importer_reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
     ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), ("GET", r"/api/demarrage", "demarrage"), ("POST", r"/api/demarrage", "demarrage"),
     ("GET", r"/api/ia/modeles", "modeles"), ("POST", r"/api/ia/connecter", "connecter"), ("POST", r"/api/ia/deconnecter", "deconnecter"),
     ("GET", r"/api/ia/catalogue", "catalogue"), ("POST", r"/api/ia/telecharger", "telecharger"), ("DELETE", r"/api/ia/telecharger", "annuler_telechargement"), ("DELETE", r"/api/ia/modeles/([\w.-]+)", "supprimer_modele"),

@@ -196,6 +196,7 @@ def fenetre(d: Path) -> None:
     sombre = theme == "sombre" or theme != "clair" and windows_sombre()
     page._fenetre = webview.create_window(
         "Tiroir", adresse, js_api=page, width=1280, height=840, min_size=(940, 620), background_color="#0B0F0E" if sombre else "#EFF2EF")
+    page._fenetre.events.before_show += lambda: page.theme(sombre)  # la barre de titre suit Tiroir, même si Windows est réglé autrement
     webview.start(icon=str(Path(__file__).with_name("icone.ico")))
     appeler(infos, "POST", "/api/fenetre-fermee")
 

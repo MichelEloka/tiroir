@@ -1,12 +1,13 @@
 import {
   AtSign, BadgeCheck, Banknote, BookOpen, CalendarDays, FileText, Folder, Landmark, ListChecks, Mail, MessageCircle, NotebookPen, PenLine, Presentation, Receipt, ShoppingCart, Signature, StickyNote,
-  Table2, Truck, Undo2, UserRound, type LucideIcon,
+  Table2, TextQuote, Truck, Undo2, UserRound, type LucideIcon, FolderOpen,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { envoyer } from './api'
+import { useBulleResume } from './BulleResume'
 import { aller, useTiroir } from './contexte'
-import { dateCourte, euros, moment, nomFichier, nomType, STATUTS, SUIVIS } from './format'
+import { autreNom, autreNomDit, dateCourte, euros, moment, nomDoc, nomType, STATUTS, SUIVIS } from './format'
 import type { Conversation, Doc, Extrait, Souvenir, Statut, Suivi, TypeDoc } from './types'
 
 export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
@@ -89,7 +90,19 @@ export function Pastille({ statut }: { statut: Statut }) {
 }
 
 export const titreDoc = (d: Doc) => d.emetteur ?? d.objet ?? d.origine
+/** Sous un nom de fichier : qui, quoi, à quel sujet. */
+export const resumeDoc = (d: Doc) => [d.emetteur, nomType(d.type), d.numero, d.objet].filter(Boolean).join(' · ')
 export const detailDoc = (d: Doc) => [nomType(d.type), d.numero, d.emetteur && d.objet].filter(Boolean).join(' · ')
+
+/** Le nom d'un dossier : un clic l'ouvre dans l'Explorateur de Windows. */
+export function LienDossier({ ouvrir, children }: { ouvrir: 'entree' | 'sortie' | 'modeles' | (() => Promise<unknown>); children: ReactNode }) {
+  const { tenter } = useTiroir()
+  return (
+    <button type="button" className="lien-dossier" title="Ouvrir ce dossier sur l’ordinateur" onClick={() => tenter(typeof ouvrir === 'string' ? () => envoyer('/api/ouvrir-dossier', { lieu: ouvrir }) : ouvrir)}>
+      {children}<FolderOpen size={15} aria-hidden />
+    </button>
+  )
+}
 
 /** Ligne de document réutilisée partout : accueil, assistant, échéances. */
 export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; nom?: boolean }) {
@@ -99,8 +112,8 @@ export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; n
       <span className="ligne-doc-texte">
         {nom && doc.sortie ? (
           <>
-            <strong>{nomFichier(doc.sortie)}</strong>
-            <small>{doc.origine}</small>
+            <strong>{nomDoc(doc)}</strong>
+            <small>{autreNomDit(doc) || resumeDoc(doc)}</small>
           </>
         ) : (
           <>
@@ -115,22 +128,27 @@ export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; n
 }
 
 /** Source d'une réponse : le document, son fichier, sa date et son heure d'arrivée, et le passage trouvé. */
-export function Source({ doc, extrait, deja = '' }: { doc: Doc; extrait?: Extrait; /** Texte affiché au-dessus : inutile d'y répéter le résumé. */ deja?: string }) {
-  const fichier = doc.sortie ? nomFichier(doc.sortie) : doc.origine
-  const resume = extrait?.texte ?? doc.resume
+export function Source({ doc, extrait }: { doc: Doc; extrait?: Extrait }) {
+  const [survol, bulle] = useBulleResume(titreDoc(doc), doc.resume)
   return (
-    <button type="button" className="source" title={doc.sortie ?? doc.origine} onClick={() => aller(`/document/${doc.id}${extrait?.segments.length ? `/${extrait.segments.join('-')}` : ''}`)}>
+    <button type="button" className="source" title={doc.resume ? undefined : doc.sortie ?? doc.origine} {...survol} onClick={() => aller(`/document/${doc.id}${extrait?.segments.length ? `/${extrait.segments.join('-')}` : ''}`)}>
       <IconeType type={doc.type} />
       <span className="ligne-doc-texte">
         <strong>{titreDoc(doc)}</strong>
-        <small>{detailDoc(doc)}{doc.date_document && `, ${dateCourte(doc.date_document)}`}</small>
-        <small className="source-fichier">{fichier}{extrait && !extrait.resume && `, page ${extrait.page + 1}`} · reçu le {moment(doc.recu)}{fichier !== doc.origine && `, sous le nom ${doc.origine}`}</small>
-        {extrait && !extrait.resume ? <q>{extrait.texte.replaceAll('  |  ', ' · ').replaceAll('\n', ' ')}</q>
-          : resume && !deja.includes(resume) && <small className="source-resume"><b>Résumé</b> {resume}</small>}
+        <small>{detailDoc(doc)}{doc.date_document && `, ${dateCourte(doc.date_document)}`}{doc.resume && <span className="a-resume"><TextQuote size={12} aria-hidden />Résumé</span>}</small>
+        <small className="source-fichier">{nomDoc(doc)}{extrait && !extrait.resume && `, page ${extrait.page + 1}`} · reçu le {moment(doc.recu)}{autreNom(doc) && `, ${autreNomDit(doc)}`}</small>
+        {extrait && !extrait.resume && <q>{extrait.texte.replaceAll('  |  ', ' · ').replaceAll('\n', ' ')}</q>}
       </span>
       {doc.total_ttc != null && <span className="montant">{euros(doc.total_ttc)}</span>}
+      {bulle}
     </button>
   )
+}
+
+/** Le nom d'un document au milieu d'un texte : un clic l'ouvre, un survol montre son résumé. */
+export function LienDoc({ doc, className = 'lien-doc', children }: { doc: Doc; className?: string; children: ReactNode }) {
+  const [survol, bulle] = useBulleResume(titreDoc(doc), doc.resume)
+  return <button type="button" className={className} {...survol} onClick={() => aller(`/document/${doc.id}`)}>{children}{bulle}</button>
 }
 
 export function Vide({ titre, children }: { titre: string; children?: ReactNode }) {
@@ -144,7 +162,7 @@ export function Vide({ titre, children }: { titre: string; children?: ReactNode 
 }
 
 /** Fenêtre par-dessus la page. Échap fait la même chose que « fermer », s'il existe. */
-export function Dialogue({ titre, fermer, actions, children }: { titre: string; fermer?: () => void; actions?: ReactNode; children: ReactNode }) {
+export function Dialogue({ titre, fermer, actions, large, children }: { titre: string; large?: boolean; fermer?: () => void; actions?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   const nom = useId()
   useEffect(() => {
@@ -153,7 +171,7 @@ export function Dialogue({ titre, fermer, actions, children }: { titre: string; 
     ;(d.querySelector<HTMLElement>('input, select') ?? d.querySelector<HTMLElement>('.bouton.principal'))?.focus()
   }, [])
   return (
-    <dialog ref={ref} className="dialogue" aria-labelledby={nom} onCancel={(e) => {
+    <dialog ref={ref} className={`dialogue ${large ? 'large' : ''}`} aria-labelledby={nom} onCancel={(e) => {
       e.preventDefault()
       fermer?.()
     }}>

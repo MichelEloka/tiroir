@@ -1,9 +1,10 @@
 import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, LayoutList, RotateCcw, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, envoyer, useLecture } from '../api'
-import { Bouton, Choix, ChoixCategorie, Page, Pastille, titreDoc, Vide } from '../composants'
+import { Bouton, Choix, ChoixCategorie, LienDossier, Page, Pastille, titreDoc, Vide } from '../composants'
 import { aller, ouvrirFichier, useTiroir } from '../contexte'
 import { dateCourte, lireMontant, moment, nomFichier, nomType, pluriel, SUIVIS } from '../format'
+import { ChampDate } from '../Temps'
 import type { Doc, DocComplet, NomChamp, Suivi, TypeDoc } from '../types'
 import { Retirer } from './Documents'
 
@@ -14,12 +15,12 @@ const NOMS: Record<NomChamp, string> = {
 }
 const SUIVIS_DE: Partial<Record<TypeDoc, Suivi[]>> = { facture: ['a_payer', 'payee'], devis: ['en_attente', 'accepte', 'refuse'] }
 type Saisie = Record<NomChamp, string>
-const PROVENANCES: Record<Doc['source'], string> = { dossier: ', dans le dossier d’entrée', depot: ', déposé dans Tiroir', assistant: ', joint à une question', 'e-mail': ', par e-mail' }
+const PROVENANCES: Record<Doc['source'], string> = { dossier: 'dans le dossier d’entrée', depot: 'déposé dans Tiroir', assistant: 'joint à une question', 'e-mail': 'par e-mail' }
 
 /** Un dossier choisi à la main n'est pas le dossier d'entrée : on dit lequel. */
 function provenance(d: DocComplet, entree: string): string {
   const dossier = d.chemin.slice(0, d.chemin.search(/[\\/][^\\/]*$/))
-  return d.source === 'dossier' && !`${dossier}\\`.toLowerCase().startsWith(`${entree}\\`.toLowerCase()) ? `, dans ${dossier}` : PROVENANCES[d.source]
+  return d.source === 'dossier' && !`${dossier}\\`.toLowerCase().startsWith(`${entree}\\`.toLowerCase()) ? `dans ${dossier}` : PROVENANCES[d.source]
 }
 
 const enSaisie = (d: DocComplet): Saisie =>
@@ -161,13 +162,18 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
                 <span>{NOMS.type}</span>
                 <ChoixCategorie nom="Catégorie" valeur={v.type} vide={v.type ? undefined : 'À choisir'} changer={(t) => t && changer('type', t)} />
               </div>
-              {champsVisibles(v.type).map((c) => (
+              {champsVisibles(v.type).map((c) => c.startsWith('date_') ? (
+                <div key={c} className={`champ c-${c} ${doutes.has(c) ? 'doute' : ''} ${vise === c ? 'vise' : ''}`}>
+                  <span>{NOMS[c]}</span>
+                  <ChampDate nom={NOMS[c]} valeur={v[c]} viser={() => setVise(c)} changer={(x) => changer(c, x)} />
+                </div>
+              ) : (
                 <label key={c} className={`champ c-${c} ${c === 'emetteur' || (c === 'objet' && v.type !== 'facture') ? 'entier' : ''} ${doutes.has(c) ? 'doute' : ''} ${vise === c ? 'vise' : ''}`}>
                   <span>{NOMS[c]}</span>
                   <input
-                    type={c.startsWith('date_') ? 'date' : 'text'}
+                    type="text"
                     inputMode={ARGENT.includes(c) ? 'decimal' : undefined}
-                    value={v[c]} placeholder={c.startsWith('date_') ? undefined : 'Non renseigné'}
+                    value={v[c]} placeholder="Non renseigné"
                     onFocus={() => setVise(c)} onChange={(e) => changer(c, e.target.value)}
                   />
                   {ARGENT.includes(c) && <i aria-hidden>€</i>}
@@ -178,7 +184,9 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
             {nom && (
               <div className="futur-nom">
                 <span>{d.statut === 'classe' && !change ? 'Rangé sous' : 'Sera rangé sous'}</span>
-                <small>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</small>
+                {d.statut === 'classe' && !change && d.sortie
+                  ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`)}>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</LienDossier>
+                  : <small>{nom.dossier ? nom.dossier.replaceAll('\\', ' › ') : 'Dossier de sortie'}</small>}
                 <strong>{d.statut === 'classe' && !change && d.sortie ? nomFichier(d.sortie) : nom.nom}</strong>
                 {nom.regle && <small>Selon votre règle « {nom.regle} »</small>}
               </div>
@@ -208,9 +216,10 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
             <a className="bouton simple" href={`/api/documents/${id}/fichier`} download><Download size={17} aria-hidden />Télécharger</a>
           </div>
           <dl className="provenance">
-            <div><dt>Fichier d’origine</dt><dd>{d.origine}</dd></div>
+            {d.sortie && <div><dt>Nom donné par Tiroir</dt><dd>{nomFichier(d.sortie)}</dd></div>}
+            <div><dt>Nom d’origine</dt><dd>{d.origine}</dd></div>
             {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
-            <div><dt>Reçu le</dt><dd>{moment(d.recu)}{provenance(d, etat.reglages.entree)}</dd></div>
+            <div><dt>Reçu le</dt><dd>{moment(d.recu)}, {d.source === 'dossier' ? <LienDossier ouvrir={() => envoyer(`/api/documents/${id}/montrer`, { original: true })}>{provenance(d, etat.reglages.entree)}</LienDossier> : provenance(d, etat.reglages.entree)}</dd></div>
             {d.mail && <div><dt>E-mail</dt><dd>« {d.mail.objet || 'Sans objet'} », de {d.mail.nom || d.mail.adresse || 'un expéditeur inconnu'}{d.mail.date && `, le ${moment(d.mail.date)}`}</dd></div>}
             {d.regle_nom && <div><dt>Règle appliquée</dt><dd><a href="#/reglages/regles">{d.regle_nom}</a></dd></div>}
           </dl>

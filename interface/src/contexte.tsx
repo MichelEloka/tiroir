@@ -2,7 +2,7 @@ import { Check, TriangleAlert, X } from 'lucide-react'
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAnalyse, type Source } from './Analyse'
 import { api, envoyer, Erreur, parametres } from './api'
-import { retenirCategories } from './format'
+import { retenirCategories, retenirNoms } from './format'
 import type { Etat, Voir } from './types'
 
 interface Action { nom: string; faire: () => unknown }
@@ -24,6 +24,7 @@ export const useTiroir = () => use(Ctx)!
 
 export function Fournisseur({ etat, version, relire, children }: { etat: Etat; version: number; relire: () => Promise<void>; children: ReactNode }) {
   retenirCategories(etat.categories) // avant l'affichage des pages, qui s'en servent toutes
+  retenirNoms(etat.reglages.noms)
   const [avis, setAvis] = useState<Avis[]>([])
   const suivant = useRef(1)
   const fermer = (id: number) => setAvis((a) => a.filter((x) => x.id !== id))

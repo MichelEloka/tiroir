@@ -1,13 +1,13 @@
-import { MailPlus, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, CircleQuestionMark, MailPlus, Plus, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, envoyer, useLecture } from '../api'
-import { Bouton, Choix, Interrupteur } from '../composants'
+import { Bouton, Choix, Dialogue, Interrupteur } from '../composants'
 import { useTiroir } from '../contexte'
 import { moment, pluriel } from '../format'
 import { ChoixFrequence } from '../reglagesCommuns'
-import type { Messagerie as M, ReglagesMessagerie } from '../types'
+import type { FiltreMail, Messagerie as M, ReglagesMessagerie } from '../types'
 
-const VIDE = { expediteur: '', titre: '' }
+const VIDE: FiltreMail = { expediteur: '', titre: '' }
 
 /** Lecture de la messagerie déjà installée. Rien n'est modifié dans la boîte aux lettres. */
 export function Messagerie() {
@@ -52,7 +52,7 @@ export function Messagerie() {
             : <p>{suivi.en_cours ? 'Lecture en cours…' : suivi.dernier ? `${moment(suivi.dernier)}. ${suivi.recus ? `${pluriel(suivi.recus, 'document reçu', 'documents reçus')}.` : 'Rien de nouveau.'}` : 'Pas encore faite.'}</p>}
           <Bouton icone={RefreshCw} disabled={suivi.en_cours} onClick={() => tenter(() => envoyer('/api/messagerie/relever'))}>Lire maintenant</Bouton>
         </section>
-        <Filtres key={JSON.stringify(r.filtres)} r={r} changer={changer} />
+        <Filtres key={JSON.stringify([r.surveiller, r.filtres])} r={r} changer={changer} />
         <section>
           <h2>Quand ?</h2>
           <ChoixFrequence quoi="messagerie" valeur={r.frequence} changer={(frequence) => changer({ frequence })} />
@@ -67,31 +67,47 @@ export function Messagerie() {
   )
 }
 
+type Surveiller = ReglagesMessagerie['surveiller']
+const CHOIX: [Surveiller, string][] = [['expediteurs', 'Les adresses'], ['titres', 'Les titres'], ['deux', 'Les deux']]
+const EXPLIQUE: Record<Surveiller, string> = {
+  expediteurs: 'Un e-mail est pris si son adresse correspond à une des lignes, quel que soit son titre.',
+  titres: 'Un e-mail est pris si son titre correspond à une des lignes, quel que soit son expéditeur.',
+  deux: 'Un e-mail est pris s’il correspond à une des lignes : l’adresse et le titre. Laissez vide ce qui ne compte pas.',
+}
+
 function Filtres({ r, changer }: { r: ReglagesMessagerie; changer: (c: Partial<ReglagesMessagerie>, message?: string) => Promise<void> }) {
+  const [surveiller, setSurveiller] = useState(r.surveiller)
   const [lignes, setLignes] = useState(r.filtres.length ? r.filtres : [VIDE])
-  const pleines = lignes.filter((l) => l.expediteur.trim() || l.titre.trim())
-  const change = JSON.stringify(pleines) !== JSON.stringify(r.filtres)
   const [aide, setAide] = useState(false)
-  useEffect(() => { setAide(!r.tous && !r.filtres.length) }, [r.tous, r.filtres.length])
-  const modifier = (i: number, x: Partial<typeof VIDE>) => setLignes(lignes.map((l, k) => (k === i ? { ...l, ...x } : l)))
+  const adresses = surveiller !== 'titres', titres = surveiller !== 'expediteurs'
+  const utiles = lignes.map((l) => ({ expediteur: adresses ? l.expediteur.trim() : '', titre: titres ? l.titre.trim() : '', motif: !!l.motif })).filter((l) => l.expediteur || l.titre)
+  const change = surveiller !== r.surveiller || JSON.stringify(utiles) !== JSON.stringify(r.filtres.map((l) => ({ expediteur: l.expediteur, titre: l.titre, motif: !!l.motif })))
+  const modifier = (i: number, x: Partial<FiltreMail>) => setLignes(lignes.map((l, k) => (k === i ? { ...l, ...x } : l)))
   return (
     <section>
-      <h2>Quels e-mails prendre ?</h2>
-      {aide && <p className="bandeau"><MailPlus size={18} aria-hidden />Pour l’instant, Tiroir ne prend que le dossier « Tiroir » de votre messagerie. Indiquez un expéditeur ou un titre pour en prendre d’autres.</p>}
-      <form className="filtres" onSubmit={(e) => { e.preventDefault(); void changer({ filtres: pleines }, 'Choix enregistré. Les derniers e-mails vont être relus.') }}>
-        {lignes.map((l, i) => (
-          <div key={i} className="filtre">
-            <label><span>Expéditeur</span><input value={l.expediteur} placeholder="compta@fournisseur.fr, @assureur.fr" disabled={r.tous} onChange={(e) => modifier(i, { expediteur: e.target.value })} /></label>
-            <label><span>Titre contenant</span><input value={l.titre} placeholder="facture, devis" disabled={r.tous} onChange={(e) => modifier(i, { titre: e.target.value })} /></label>
-            <Bouton genre="discret" icone={X} aria-label="Retirer cette ligne" disabled={r.tous || (lignes.length === 1 && !pleines.length)} onClick={() => setLignes(lignes.length > 1 ? lignes.filter((_, k) => k !== i) : [VIDE])} />
+      <header className="titre-aide">
+        <h2>Quels e-mails prendre ?</h2>
+        <Bouton genre="discret" icone={CircleQuestionMark} onClick={() => setAide(true)}>Comment ça marche ?</Bouton>
+      </header>
+      {!r.tous && !r.filtres.length && <p className="bandeau"><MailPlus size={18} aria-hidden />Pour l’instant, Tiroir ne prend que le dossier « Tiroir » de votre messagerie. Indiquez une adresse ou un titre pour en prendre d’autres.</p>}
+      <form className="filtres" onSubmit={(e) => { e.preventDefault(); void changer({ surveiller, filtres: utiles }, 'Choix enregistré. Les derniers e-mails vont être relus.') }}>
+        <fieldset disabled={r.tous}>
+          <div className="rangee"><span>Tiroir surveille</span><Choix nom="Ce que Tiroir surveille" valeur={surveiller} changer={setSurveiller} options={CHOIX} /></div>
+          {lignes.map((l, i) => (
+            <div key={i} className={`filtre ${surveiller === 'deux' ? '' : 'seul'}`}>
+              {adresses && <label><span>Adresse de l’expéditeur</span><input value={l.expediteur} spellCheck={false} placeholder={l.motif ? '@(fournisseur|assureur)\\.fr$' : 'compta@fournisseur.fr, @assureur.fr'} onChange={(e) => modifier(i, { expediteur: e.target.value })} /></label>}
+              {titres && <label><span>Titre contenant</span><input value={l.titre} spellCheck={false} placeholder={l.motif ? '^facture|devis' : 'facture, devis'} onChange={(e) => modifier(i, { titre: e.target.value })} /></label>}
+              <label className="motif" title="La ligne est un motif (regex)"><input type="checkbox" checked={!!l.motif} onChange={(e) => modifier(i, { motif: e.target.checked })} />Motif</label>
+              <Bouton genre="discret" icone={X} aria-label="Retirer cette ligne" disabled={lignes.length === 1 && !utiles.length} onClick={() => setLignes(lignes.length > 1 ? lignes.filter((_, k) => k !== i) : [VIDE])} />
+            </div>
+          ))}
+          <div className="rangee">
+            <Bouton icone={Plus} onClick={() => setLignes([...lignes, VIDE])}>Ajouter une ligne</Bouton>
+            {change && <Bouton genre="principal" type="submit">Enregistrer</Bouton>}
           </div>
-        ))}
-        <div className="rangee">
-          <Bouton icone={Plus} disabled={r.tous} onClick={() => setLignes([...lignes, VIDE])}>Ajouter une ligne</Bouton>
-          {change && <Bouton genre="principal" type="submit">Enregistrer</Bouton>}
-        </div>
+        </fieldset>
       </form>
-      <p className="discret">Un e-mail est pris s’il correspond à une ligne. Avec un expéditeur et un titre, il doit respecter les deux. Laissez vide ce qui ne compte pas.</p>
+      <p className="discret">{EXPLIQUE[surveiller]}</p>
       <div className="ligne-reglage"><span><strong>Tous les e-mails avec une pièce jointe</strong><small>Quel que soit l’expéditeur. Déconseillé si vous recevez beaucoup de publicité.</small></span>
         <Interrupteur nom="Tous les e-mails avec une pièce jointe" actif={r.tous} changer={(tous) => changer({ tous })} />
       </div>
@@ -99,6 +115,59 @@ function Filtres({ r, changer }: { r: ReglagesMessagerie; changer: (c: Partial<R
         <Interrupteur nom="Garder aussi le texte de l’e-mail" actif={r.texte} changer={(texte) => changer({ texte })} />
       </div>
       <p className="discret">Astuce : créez dans votre messagerie un dossier nommé « Tiroir ». Tout e-mail que vous y glissez est pris, sans autre réglage.</p>
+      {aide && <AideFiltres fermer={() => setAide(false)} />}
     </section>
+  )
+}
+
+interface Exemple { champ: 'expediteur' | 'titre'; cherche: string; dit: string; texte: string }
+const MOTS: Exemple[] = [
+  { champ: 'expediteur', cherche: 'compta@fournisseur.fr', dit: 'Cette adresse, et aucune autre', texte: 'compta@fournisseur.fr' },
+  { champ: 'expediteur', cherche: '@assureur.fr', dit: 'Toutes les adresses de cet assureur', texte: 'contrats@assureur.fr' },
+  { champ: 'titre', cherche: 'facture, devis', dit: 'Un titre qui contient l’un ou l’autre', texte: 'Votre facture de décembre' },
+]
+const MOTIFS: Exemple[] = [
+  { champ: 'titre', cherche: 'facture|devis', dit: 'La barre | veut dire «\u00a0ou\u00a0»', texte: 'Votre devis pour la toiture' },
+  { champ: 'titre', cherche: '^facture', dit: '^ : le titre commence par «\u00a0facture\u00a0»', texte: 'Facture de décembre' },
+  { champ: 'titre', cherche: '2026$', dit: '$ : le titre finit par «\u00a02026\u00a0»', texte: 'Relevé annuel 2026' },
+  { champ: 'titre', cherche: 'facture \\d+', dit: '\\d+ : un nombre, quel qu’il soit', texte: 'Facture 2451' },
+  { champ: 'titre', cherche: 'relevé.*banque', dit: '.* : n’importe quoi entre les deux mots', texte: 'Relevé de votre banque' },
+  { champ: 'expediteur', cherche: '@(assureur|banque)\\.fr$', dit: 'Les adresses de l’assureur ou de la banque', texte: 'conseil@banque.fr' },
+]
+
+/** Explique les filtres avec des exemples que l'on peut essayer tout de suite. */
+function AideFiltres({ fermer }: { fermer: () => void }) {
+  const [x, setX] = useState({ ...MOTS[2]!, motif: false })
+  const [res, setRes] = useState<{ pris: boolean; erreur: string } | null>(null)
+  useEffect(() => {
+    let utile = true
+    const attente = setTimeout(() => envoyer<{ pris: boolean; erreur: string }>('/api/messagerie/essayer', x).then((v) => utile && setRes(v), () => {}), 150)
+    return () => { utile = false; clearTimeout(attente) }
+  }, [x])
+  const table = (exemples: Exemple[], motif: boolean) => (
+    <ul className="exemples-motifs">
+      {exemples.map((e) => <li key={e.cherche}><button type="button" title="Essayer cet exemple" aria-pressed={x.cherche === e.cherche && x.motif === motif} onClick={() => setX({ ...e, motif })}><code>{e.cherche}</code><span>{e.dit}</span></button></li>)}
+    </ul>
+  )
+  return (
+    <Dialogue large titre="Choisir les e-mails à prendre" fermer={fermer} actions={<Bouton genre="principal" onClick={fermer}>J’ai compris</Bouton>}>
+      <div className="aide-mails"><div tabIndex={0} role="group" aria-label="Explications">
+      <h3>Le plus simple : écrire des mots</h3>
+      <p>Écrivez une adresse ou un mot du titre. Une virgule veut dire « ou ». Les majuscules et les accents ne comptent pas.</p>
+      {table(MOTS, false)}
+      <h3>Pour aller plus loin : les motifs</h3>
+      <p>Un motif, ou « regex », est une petite formule qui décrit un texte. Cochez « Motif » au bout de la ligne, puis combinez ces signes :</p>
+      {table(MOTIFS, true)}
+      </div>
+      <div className="essai-motif">
+        <h3>Essayez</h3>
+        <p className="discret">Cliquez sur un exemple, ou écrivez le vôtre.</p>
+        <Choix nom="Ce que l’on essaie" valeur={x.champ} changer={(champ) => setX({ ...x, champ })} options={[['titre', 'Un titre'], ['expediteur', 'Une adresse']]} />
+        <label><span>Vous écrivez dans Tiroir</span><input value={x.cherche} spellCheck={false} onChange={(e) => setX({ ...x, cherche: e.target.value })} /></label>
+        <label className="motif"><input type="checkbox" checked={x.motif} onChange={(e) => setX({ ...x, motif: e.target.checked })} />C’est un motif</label>
+        <label><span>{x.champ === 'titre' ? 'Vous recevez un e-mail intitulé' : 'Vous recevez un e-mail de'}</span><input value={x.texte} spellCheck={false} onChange={(e) => setX({ ...x, texte: e.target.value })} /></label>
+        {res && <p role="status" className={`verdict ${res.pris ? 'oui' : 'non'}`}>{res.pris ? <Check size={17} aria-hidden /> : <X size={17} aria-hidden />}{res.erreur || (res.pris ? 'Cet e-mail est pris.' : 'Cet e-mail n’est pas pris.')}</p>}
+      </div></div>
+    </Dialogue>
   )
 }

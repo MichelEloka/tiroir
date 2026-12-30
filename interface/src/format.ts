@@ -1,4 +1,4 @@
-import type { Categorie, Statut, Suivi, TypeDoc } from './types'
+import type { Categorie, Doc, Reglages, Statut, Suivi, TypeDoc } from './types'
 
 const EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const EUROS_RONDS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
@@ -78,6 +78,19 @@ export function lireMontant(t: string): number | null {
 export const pluriel = (n: number, un: string, plusieurs = `${un}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? plusieurs : un}`
 
 export const nomFichier = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin
+
+/** Nom de fichier à montrer, selon le choix de l'utilisateur. Un document pas encore rangé n'a que son nom d'origine. */
+let noms: Reglages['noms'] = 'tiroir'
+export const retenirNoms = (n: Reglages['noms']) => void (noms = n)
+type Nomme = Pick<Doc, 'origine' | 'sortie'>
+export const nomDoc = (d: Nomme) => (noms === 'origine' || !d.sortie ? d.origine : nomFichier(d.sortie))
+/** L'autre nom, s'il est différent. */
+export function autreNom(d: Nomme): string {
+  const autre = d.sortie ? (noms === 'origine' ? nomFichier(d.sortie) : d.origine) : ''
+  return autre === nomDoc(d) ? '' : autre
+}
+/** « sous le nom scan_0042.pdf » ou « renommé 2026-12-14_Facture… ». */
+export const autreNomDit = (d: Nomme) => autreNom(d) && `${noms === 'origine' ? 'renommé' : 'sous le nom'} ${autreNom(d)}`
 
 /** Catégories du moment, dans l'ordre des onglets. Mises à jour à chaque lecture de l'état du service. */
 let categories: Categorie[] = []

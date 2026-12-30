@@ -2,9 +2,10 @@ import { ArrowRight, ArrowUp, Calculator, History, Paperclip, Plus, Search, Spar
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { converser, lire, useLecture } from '../api'
 import { useDepot } from '../App'
-import { Bouton, CarteSouvenir, DessinTiroir, Page, Pastille, Source } from '../composants'
+import { Bouton, CarteSouvenir, DessinTiroir, LienDoc, Page, Pastille, Source } from '../composants'
 import { aller, useTiroir, voirTous } from '../contexte'
-import { FORMATS, maintenantIso, moment, periode, pluriel } from '../format'
+import { FORMATS, maintenantIso, moment, nomDoc, periode, pluriel } from '../format'
+import { mentions } from '../mentions'
 import type { Conversation, Doc, Message } from '../types'
 
 const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quand ai-je reçu le dernier courrier ?']
@@ -240,12 +241,12 @@ function Bulle({ m, question, etape }: { m: Message; question: string; etape: st
   const [Icone, note] = m.methode ? METHODES[m.methode] : [null, '']
   return (
     <article className={`message ${m.role}`}>
-      {m.role === 'user' && m.documents.map((d) => <span key={d.id} className="jeton"><Paperclip size={14} aria-hidden />{d.origine}</span>)}
-      {m.contenu && <div className="message-texte"><Texte t={m.contenu} /></div>}
+      {m.role === 'user' && m.documents.map((d) => <LienDoc key={d.id} doc={d} className="jeton"><Paperclip size={14} aria-hidden />{nomDoc(d)}</LienDoc>)}
+      {m.contenu && <div className="message-texte"><Texte t={m.contenu} docs={m.role === 'assistant' ? m.documents : []} /></div>}
       {m.role === 'user' && <small>{moment(m.quand)}</small>}
       {etape && <p className="etape-reponse"><i /><i /><i />{etape}</p>}
       {m.role === 'assistant' && m.documents.length > 0 && m.methode === 'ia' && <small className="consultes">Documents consultés</small>}
-      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <Source key={d.id} doc={d} extrait={m.extraits?.[d.id]} deja={m.contenu} />)}</div>}
+      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <Source key={d.id} doc={d} extrait={m.extraits?.[d.id]} />)}</div>}
       {m.voir && !etape && <Bouton icone={ArrowRight} onClick={() => voirTous(m.voir!, question)}>Voir les {m.voir.total.toLocaleString('fr-FR')} documents</Bouton>}
       {!!m.souvenirs?.length && m.methode !== 'souvenir' && <small className="consultes">Déjà évoqué</small>}
       {!!m.souvenirs?.length && <div className="liste">{m.souvenirs.map((s) => <CarteSouvenir key={s.id} s={s} />)}</div>}
@@ -254,9 +255,10 @@ function Bulle({ m, question, etape }: { m: Message; question: string; etape: st
   )
 }
 
-/** Mise en forme minimale (gras, listes), sans jamais interpréter de HTML. */
-function Texte({ t }: { t: string }) {
-  const gras = (l: string): ReactNode[] => l.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <strong key={i}>{x}</strong> : x))
+/** Mise en forme minimale (gras, listes, documents cités), sans jamais interpréter de HTML. */
+function Texte({ t, docs }: { t: string; docs: Doc[] }) {
+  const liens = (l: string): ReactNode[] => mentions(l, docs).map((x, i) => (typeof x === 'string' ? x : <LienDoc key={i} doc={x.doc}>{x.nom}</LienDoc>))
+  const gras = (l: string): ReactNode[] => l.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <strong key={i}>{liens(x)}</strong> : <span key={i}>{liens(x)}</span>))
   return <>{t.split('\n').filter((l) => l.trim()).map((l, i) => (/^\s*[-*•]\s/.test(l) ? <p key={i} className="puce">{gras(l.replace(/^\s*[-*•]\s/, ''))}</p> : <p key={i}>{gras(l.replace(/^#+\s/, ''))}</p>))}</>
 }
 
@@ -265,7 +267,7 @@ function Joint({ id, retirer }: { id: number; retirer: () => void }) {
   const { valeur: d } = useLecture<Doc>(`/api/documents/${id}`, version)
   return (
     <span className="jeton">
-      <Paperclip size={14} aria-hidden />{d?.origine ?? 'Document'}{d && <Pastille statut={d.statut} />}
+      <Paperclip size={14} aria-hidden />{d ? nomDoc(d) : 'Document'}{d && <Pastille statut={d.statut} />}
       <button type="button" aria-label="Retirer" onClick={retirer}><X size={14} /></button>
     </span>
   )

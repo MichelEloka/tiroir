@@ -178,7 +178,7 @@ def test_l_assistant_se_sert_du_resume(avec_ia):
     ev = list(assistant.repondre(t.base, t.ia, t.passages, "Combien de courriers ai-je ?", []))
     assert BON in "".join(e.get("texte", "") for e in ev)  # un seul document : la réponse le raconte
     list(assistant.repondre(t.base, t.ia, t.passages, "Que se passe-t-il rue des Essais ?", []))
-    assert f"Résumé : {BON}" in t.vus[-1][0][-1]["content"]
+    assert any(f"Résumé : {BON}" in m[-1]["content"] for m, _ in t.vus)
 
 
 def test_service(avec_ia, monkeypatch):
@@ -198,7 +198,7 @@ def test_service(avec_ia, monkeypatch):
 
 def test_une_facture_se_resume_sans_ses_montants(avec_ia):
     t = avec_ia
-    t.dit = "Remplacement d'une chaudière, désinfection complète et travaux de voirie. Le total est de 1 480,31 € TTC."
+    t.dit = "Remplacement d'une chaudière, désinfection complète, travaux de voirie et remplacement d'une chaudière. Le total est de 1 480,31 € TTC."
     i = lettre(t, texte=LETTRE + " Remplacement d'une chaudière.", type="facture", total_ttc=1480.31, suivi="a_payer")
     au_travail(t)
     assert t.base.document(i)["resume"] == "Remplacement d'une chaudière et travaux de voirie."  # ni montant, ni ajout du modèle
@@ -209,3 +209,14 @@ def test_seules_les_phrases_sur_le_contenu_passent():
     preuve = "Mairie d'Exempleville, courrier. Des travaux auront lieu du 11 au 15 janvier. Plomberie : une chaudière."
     bouts = ["La mairie annonce des tra", "vaux du 11 au 15 janvier. La plomb", "erie est payée. Vous avez trois factures.\n", "- La plomberie remplace une chaudière.\n", "Elle finit le 20 janvier. Il reste 12 €. Une phrase sans"]
     assert list(resumes.phrases_sures(iter(bouts), preuve)) == ["La mairie annonce des travaux du 11 au 15 janvier.", "La plomberie remplace une chaudière."]
+
+
+def test_phrases_neuves():
+    doc = "Votre accès à la fibre sera interrompu le mardi 19 janvier, de 9 h à 12 h. Votre téléphone mobile continuera de fonctionner. Un technicien passera le 22 janvier."
+    dire = lambda *p: list(resumes.phrases_neuves(iter(p), "La fibre sera interrompue le mardi 19 janvier.", doc))  # noqa: E731
+    assert dire("Le document précise que votre téléphone ", "mobile continuera de fonctionner (scan_0008.pdf, page 1).") == ["Votre téléphone mobile continuera de fonctionner."]
+    assert dire("Un technicien passera le 22 janvier, mais il ne précise pas à quelle heure.") == ["Un technicien passera le 22 janvier."]
+    assert dire("Un technicien passera le 23 janvier.") == []  # date inventée
+    assert dire("La fibre sera interrompue mardi 19 janvier.") == []  # déjà dit
+    assert dire("Le document ne mentionne aucun remboursement.", "\nVérifiez votre box avant de repartir.", "\nLe fichier scan_0008.pdf a été reçu hier.") == []
+    assert dire("Les pannes seront indemnisées par un avocat spécialisé.") == []  # brodé

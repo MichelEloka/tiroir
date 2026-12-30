@@ -49,7 +49,7 @@ def test_les_passages_suivent_la_vie_du_document(t, poser):
     assert not t.passages.chercher("travaux de voirie") and t.passages.chercher("inscription cantine")
     t.ignorer(d)
     assert not t.passages.chercher("inscription cantine")
-    assert t.base.un("SELECT COUNT(*) n FROM passages")["n"] == 1
+    assert t.base.un("SELECT COUNT(*) n FROM passages WHERE rang>=0")["n"] == 1
 
 
 def test_les_documents_deja_lus_sont_appris_sans_relecture(t, poser):

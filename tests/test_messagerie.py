@@ -87,6 +87,41 @@ def test_filtres(filtre, oui):
     assert messagerie.retenu(c, "Papeterie Fictive", "compta@papeterie.example", "Votre facture d'octobre", False) == oui
 
 
+@pytest.mark.parametrize("filtre, oui", [
+    ({"titre": r"facture|devis"}, True), ({"titre": r"^facture"}, False), ({"titre": r"^votre facture"}, True), ({"titre": r"d.octobre$"}, True), ({"titre": r"facture n° ?\d+"}, False),
+    ({"titre": "VOTRE.*OCTOBRE"}, True), ({"titre": "vôtre fâcture"}, True),  # ni la casse ni les accents ne comptent
+    ({"expediteur": r"^(compta|facturation)@"}, True), ({"expediteur": r"@(assureur|banque)\.fr$"}, False), ({"expediteur": "fictive$"}, True),  # l'adresse, ou le nom affiché
+    ({"expediteur": r"@papeterie\.", "titre": "devis"}, False), ({"expediteur": r"@papeterie\.", "titre": "facture"}, True),
+])
+def test_motifs(filtre, oui):
+    c = {"tous": False, "filtres": messagerie.verifier_filtres([{**filtre, "motif": True}])}
+    assert messagerie.retenu(c, "Papeterie Fictive", "compta@papeterie.example", "Votre facture d'octobre", False) == oui
+
+
+@pytest.mark.parametrize("motif", ["(facture", "[a-", "*facture", "(a+)+$", "(?:(?:x*)y?)*z", "(a|aa)+$", "(a{0,20}){0,20}$", ".*.*.*.*x", "(a?){30}a{30}", "a?" * 40 + "a" * 40, "(a|aa)" * 24])
+def test_motif_refuse_simplement(motif):
+    with pytest.raises(ValueError, match="motif"):
+        messagerie.verifier_filtres([{"titre": motif, "motif": True}])
+    assert messagerie.verifier_filtres([{"titre": motif}])  # sans la case « motif », ce ne sont que des lettres
+
+
+def test_surveiller_les_adresses_les_titres_ou_les_deux():
+    ligne = [{"expediteur": "@papeterie.example", "titre": "devis"}]
+    pris = lambda quoi: messagerie.retenu({"tous": False, "filtres": messagerie.verifier_filtres(ligne, quoi)}, "Papeterie", "compta@papeterie.example", "Votre facture", False)  # noqa: E731
+    assert (pris("expediteurs"), pris("titres"), pris("deux")) == (True, False, False)
+    assert messagerie.verifier_filtres([{"expediteur": "", "titre": "devis"}], "expediteurs") == []
+    with pytest.raises(ValueError):
+        messagerie.verifier_filtres(ligne, "tout")
+    assert messagerie.retenu({"tous": False, "filtres": [{"expediteur": "", "titre": "facture"}]}, "a", "a@b", "Votre facture", False)  # réglage d'une version précédente
+
+
+def test_essayer_un_filtre(s):  # noqa: F811
+    essai = lambda **c: appel(s, "POST", "/api/messagerie/essayer", c)[1]  # noqa: E731
+    assert essai(champ="titre", cherche="facture|devis", motif=True, texte="Votre devis n° 12") == {"pris": True, "erreur": ""}
+    assert not essai(champ="titre", cherche="facture|devis", texte="Votre devis n° 12")["pris"] and not essai(champ="titre", cherche="", motif=True, texte="x")["pris"]
+    assert essai(champ="expediteur", cherche="@assureur.fr", texte="contrats@assureur.fr")["pris"] and "refermé" in essai(champ="titre", cherche="(facture", motif=True, texte="x")["erreur"]
+
+
 def test_filtre_vide_ne_prend_pas_tout():
     assert messagerie.verifier_filtres([{"expediteur": " ", "titre": ""}]) == []
     assert not messagerie.retenu({"tous": False, "filtres": []}, "a", "a@b", "c", True)
@@ -241,7 +276,7 @@ def test_reglages_et_routes(s, t, monkeypatch, thunderbird):  # noqa: F811
     assert appel(s, "PUT", "/api/messagerie", {"actif": True, "client": "outlook-nouveau"})[0].status == 400
     assert appel(s, "PUT", "/api/messagerie", {"mot_de_passe": "x"})[0].status == 400
     v = appel(s, "PUT", "/api/messagerie", {"actif": True, "client": "thunderbird", "filtres": [{"expediteur": "papeterie"}, {}], "frequence": {"mode": "heure"}})[1]
-    assert v["reglages"]["filtres"] == [{"expediteur": "papeterie", "titre": ""}] and v["reglages"]["frequence"]["mode"] == "heure"
+    assert v["reglages"]["filtres"] == [{"expediteur": "papeterie", "titre": "", "motif": False}] and v["reglages"]["frequence"]["mode"] == "heure"
     assert t._courrier_du()
     assert appel(s, "POST", "/api/messagerie/relever", {})[0].status == 200
     limite = time.time() + 10

@@ -1,4 +1,4 @@
-import { ChevronDown, Files, FolderInput, FolderSearch, Layers, Mail, ScanSearch, type LucideIcon } from 'lucide-react'
+import { ChevronDown, Files, FolderInput, FolderOpen, FolderSearch, Layers, Mail, ScanSearch, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { envoyer, useLecture } from './api'
 import { Bouton, Dialogue } from './composants'
@@ -57,7 +57,7 @@ export function useAnalyse(etat: Etat, relire: () => Promise<void>, avertir: Con
 
 /** Toujours à portée de main : un clic analyse tout, la flèche permet de choisir où chercher. */
 export function BoutonAnalyse() {
-  const { etat, analyser, enAnalyse, importer, avertir } = useTiroir()
+  const { etat, analyser, enAnalyse, importer, avertir, tenter } = useTiroir()
   const [ouvert, setOuvert] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const champ = useRef<HTMLInputElement>(null)
@@ -83,9 +83,12 @@ export function BoutonAnalyse() {
       <div ref={menu} id="ou-analyser" popover="auto" className="menu" onToggle={(e) => setOuvert(e.newState === 'open')}>
         <p>Où chercher des documents ?</p>
         {lignes.map(([Icone, nom, detail, faire]) => (
-          <button key={nom} type="button" disabled={enAnalyse} onClick={() => { menu.current?.hidePopover(); void faire() }}>
-            <Icone size={18} aria-hidden /><span><strong>{nom}</strong><small>{detail}</small></span>
-          </button>
+          <div key={nom} className="menu-ligne">
+            <button type="button" disabled={enAnalyse} onClick={() => { menu.current?.hidePopover(); void faire() }}>
+              <Icone size={18} aria-hidden /><span><strong>{nom}</strong><small>{detail}</small></span>
+            </button>
+            {Icone === FolderInput && <button type="button" className="ouvrir" aria-label="Ouvrir le dossier d’entrée" title="Ouvrir ce dossier sur l’ordinateur" onClick={() => { menu.current?.hidePopover(); void tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'entree' })) }}><FolderOpen size={17} aria-hidden /></button>}
+          </div>
         ))}
       </div>
       <input ref={champ} type="file" multiple accept={FORMATS} hidden onChange={async (e) => {

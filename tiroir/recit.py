@@ -6,7 +6,7 @@ import calendar
 from datetime import date
 
 from . import tableau
-from .base import Base
+from .base import Base, nom_actuel
 
 NOMS_MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 DOCUMENT = {"nom": "document", "pluriel": "documents", "genre": "m"}
@@ -143,12 +143,12 @@ def details(base: Base, f: dict, n: int, jour: date | None = None) -> list[str]:
             res.append(f"{pluriel(p['retards'], 'est', 'sont')} en retard, pour {euros(p['retard'])}.")
         plus = base.un(f"SELECT * FROM documents WHERE {ou} AND total_ttc IS NOT NULL ORDER BY total_ttc DESC LIMIT 1", *args)
         if plus:
-            res.append(f"La plus élevée : {plus['emetteur'] or plus['origine']}, {euros(plus['total_ttc'])}" + (f", le {jolie_date(plus['date_document'])}." if plus["date_document"] else "."))
+            res.append(f"La plus élevée : {plus['emetteur'] or nom_actuel(plus)}, {euros(plus['total_ttc'])}" + (f", le {jolie_date(plus['date_document'])}." if plus["date_document"] else "."))
         if f.get("suivi") == "a_payer" or f.get("retard"):
             d = base.un(f"SELECT * FROM documents WHERE {ou} AND date_echeance IS NOT NULL ORDER BY date_echeance LIMIT 1", *args)
             if d:
                 passe = d["date_echeance"] < (jour or date.today()).isoformat()
-                res.append(f"{'La plus ancienne échéance était' if passe else 'La prochaine échéance est'} le {jolie_date(d['date_echeance'])} : {d['emetteur'] or d['origine']}, {euros(d['net_a_payer'] if d['net_a_payer'] is not None else d['total_ttc'] or 0)}.")
+                res.append(f"{'La plus ancienne échéance était' if passe else 'La prochaine échéance est'} le {jolie_date(d['date_echeance'])} : {d['emetteur'] or nom_actuel(d)}, {euros(d['net_a_payer'] if d['net_a_payer'] is not None else d['total_ttc'] or 0)}.")
     elif not any(c.endswith("du") for c in f):
         dates = base.un(f"SELECT MIN(date_document) a, MAX(date_document) b FROM documents WHERE {ou}", *args)
         if dates["a"] and dates["a"] != dates["b"]:
@@ -191,7 +191,7 @@ def vue_ensemble(base: Base, jour: date | None = None) -> str:
         res.append(f"{pluriel(p['n'], 'facture reste', 'factures restent')} à payer, pour {euros(p['v'])}" + (f", dont {p['retards']} en retard." if p["retards"] else "."))
         d = base.un("SELECT * FROM documents WHERE statut<>'ignore' AND type='facture' AND suivi='a_payer' AND date_echeance IS NOT NULL ORDER BY date_echeance, id LIMIT 1")
         if d and p["n"] > 1:
-            res.append(f"La plus urgente : {d['emetteur'] or d['origine']}, {euros(d['net_a_payer'] if d['net_a_payer'] is not None else d['total_ttc'] or 0)}, à payer {'depuis' if d['date_echeance'] < (jour or date.today()).isoformat() else 'avant'} le {jolie_date(d['date_echeance'])}.")
+            res.append(f"La plus urgente : {d['emetteur'] or nom_actuel(d)}, {euros(d['net_a_payer'] if d['net_a_payer'] is not None else d['total_ttc'] or 0)}, à payer {'depuis' if d['date_echeance'] < (jour or date.today()).isoformat() else 'avant'} le {jolie_date(d['date_echeance'])}.")
     if attente := tableau.lister(base, {"type": "devis", "suivi": "en_attente"}, 0)["total"]:
         res.append(f"{pluriel(attente, 'devis attend', 'devis attendent')} une réponse.")
     if verifier := tableau.lister(base, {"statut": "verifier"}, 0)["total"]:

@@ -1,7 +1,7 @@
 import { Check, FolderInput, FolderOutput, ScanSearch, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { envoyer, useLecture } from '../api'
-import { Bouton, DessinTiroir, LigneDoc, Page, useSuivi } from '../composants'
+import { Bouton, DessinTiroir, LienDossier, LigneDoc, Page, useSuivi } from '../composants'
 import { aller, useTiroir } from '../contexte'
 import { echeance, euros, FORMATS, joursAvant, passage, pluriel, STATUTS } from '../format'
 import type { Doc } from '../types'
@@ -38,7 +38,7 @@ export function Accueil() {
   return (
     <Page
       titre={titre}
-      sous={<>Prochain passage dans le dossier d’entrée : {passage(etat.prochain).toLowerCase()}.</>}
+      sous={<>Prochain passage dans le <LienDossier ouvrir="entree">dossier d’entrée</LienDossier> : {passage(etat.prochain).toLowerCase()}.</>}
       actions={<>
         {nouveaux > 0 && <Bouton icone={ScanSearch} genre={verifier ? 'simple' : 'principal'} disabled={enAnalyse} onClick={() => void analyser('entree')}>{nouveaux > 1 ? `Analyser les ${nouveaux} nouveaux` : 'Analyser le nouveau'}</Bouton>}
         {verifier > 0 && <Bouton genre="principal" onClick={() => aller('/verifier')}>Vérifier</Bouton>}

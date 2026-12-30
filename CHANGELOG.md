@@ -4,15 +4,21 @@ Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). 
 
 ## 0.6.0 — 30 décembre 2026
 
-- L'assistant répond vraiment : il compte vos documents, dit de qui ils viennent, ce qu'il reste à payer ou à faire, puis parle de ce qu'ils contiennent. Les chiffres sont toujours calculés par Tiroir, jamais par l'IA.
-- Il suit la conversation : « et en décembre ? », « lesquelles sont en retard ? », « résume la deuxième ». Un bouton ouvre la liste de tous les documents dont il parle.
-- Il comprend de nouvelles demandes : « mes dépenses par mois », « ma facture la plus élevée », « quels courriers parlent de travaux ? », « fais-moi le point ».
-- Si l'IA cite un montant ou une date qui n'est pas dans les documents consultés, Tiroir le signale sous la réponse.
-- Avec l'IA locale, chaque document reçoit un résumé de deux ou trois phrases, affiché sur sa fiche. L'assistant et la recherche s'en servent. Les nouveaux documents sont résumés à leur arrivée, les anciens quand vous n'utilisez pas l'ordinateur. Vous pouvez l'arrêter dans Réglages > IA locale.
-- Plusieurs conversations peuvent rester ouvertes, une par onglet.
-- Nouveau bouton « Analyser maintenant », toujours visible : votre dossier, votre messagerie ou n'importe quel autre dossier.
+- L'assistant répond avec des phrases : combien de documents, de qui, ce qu'il reste à payer, et de quoi ils parlent. Les chiffres sont toujours calculés par Tiroir, jamais par l'IA.
+- Un clic sur un fichier cité dans une réponse l'ouvre.
+- Il suit la conversation : « et en décembre ? », « lesquelles sont en retard ? », « résume la deuxième ». Un bouton ouvre la liste des documents dont il parle.
+- Il comprend « mes dépenses par mois », « ma facture la plus élevée », « que dois-je payer en premier ? », « quels courriers parlent de travaux ? ».
+- Avec l'IA locale, chaque document reçoit un court résumé, affiché sur sa fiche et au survol des documents cités par l'assistant, qui s'en sert aussi pour ses recherches. À arrêter si besoin dans Réglages > IA locale.
+- Plusieurs conversations restent ouvertes à la fois, une par onglet.
+- Nouveau bouton « Analyser maintenant » : votre dossier, votre messagerie ou un autre dossier, tout de suite.
 - Quand les documents sont nombreux : pages, liste serrée, dossiers par expéditeur ou par mois, et recherche rapide avec Ctrl + K.
-- L'interface est plus lisible, et passe du clair au sombre avec le bouton en bas à gauche.
+- La liste montre les nouveaux noms ou les noms d'origine, au choix. L'assistant connaît les deux : « comment s'appelle maintenant scan_0042.pdf ? ».
+- Un clic sur le nom d'un dossier l'ouvre sur l'ordinateur.
+- Messagerie : surveillez les adresses, les titres, ou les deux. Les motifs (« regex ») sont acceptés, et une aide permet de les essayer.
+- Les heures se choisissent sur une pendule, les dates sur un calendrier.
+- Vos réglages s'enregistrent dans un fichier, à donner à un collègue ou à charger sur un autre ordinateur : Réglages > Cet ordinateur.
+- Interface plus lisible, et mode sombre avec le bouton en bas à gauche.
+- Correction : si l'IA cite un montant ou une date absents des documents, Tiroir le signale sous sa réponse.
 
 ## 0.5.0 — 30 décembre 2026
 

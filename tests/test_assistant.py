@@ -101,7 +101,7 @@ def test_ia_recoit_les_extraits_et_la_consigne_de_mefiance(rempli, monkeypatch):
     vus = {}
 
     def flux(messages, schema=None, maxi=0):
-        vus["m"] = messages
+        vus.setdefault("m", messages)
         yield from ("Du 11 ", "au 15 janvier.")
 
     monkeypatch.setattr(rempli.ia, "flux", flux)

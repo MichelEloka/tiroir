@@ -6,6 +6,7 @@ import { useTiroir } from '../contexte'
 import { BoutonTheme } from '../Meuble'
 import { ConstructeurNom } from '../NomFichier'
 import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
+import { ChargerReglages } from '../Transfert'
 
 const ETAPES = ['Dossier d’entrée', 'Dossier de sortie', 'Fréquence', 'Nom des fichiers']
 
@@ -56,6 +57,10 @@ export function Bienvenue() {
             <h1>Où arrivent vos documents ?</h1>
             <p>Tiroir y prendra vos scans, PDF et e-mails enregistrés. Tout se passe sur cet ordinateur : rien n’est envoyé en ligne.</p>
             <ChoixDossier nom="Dossier d’entrée" aide="Par exemple, le dossier où votre scanner enregistre." valeur={entree} changer={setEntree} nuage={nuage.entree} />
+            <div className="rangee deja-regle">
+              <span className="discret">Un collègue vous a donné ses réglages ?</span>
+              <ChargerReglages genre="discret" fini={(e) => { setFrequence(e.reglages.frequence); setModele(e.reglages.modele) }} />
+            </div>
           </>
         )}
         {etape === 1 && (

@@ -1,9 +1,9 @@
 import { MessageCircle, Search, type LucideIcon } from 'lucide-react'
 import { useDeferredValue, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { parametres, useLecture } from './api'
-import { detailDoc, IconeType, titreDoc } from './composants'
+import { IconeType, resumeDoc } from './composants'
 import { aller, useTiroir } from './contexte'
-import { dateCourte, sansAccent } from './format'
+import { dateCourte, nomDoc, sansAccent } from './format'
 import { TIROIRS } from './Meuble'
 import { ONGLETS } from './pages/Reglages'
 import type { Doc } from './types'
@@ -29,7 +29,7 @@ export function RechercheRapide({ fermer }: { fermer: () => void }) {
   const mots = sansAccent(q.trim())
   const lignes: Ligne[] = !mots ? lieux.slice(0, TIROIRS.length) : [
     ...(cherche ? valeur?.documents ?? [] : []).map((d) => ({
-      cle: `d-${d.id}`, icone: <IconeType type={d.type} />, nom: titreDoc(d), detail: [detailDoc(d), d.date_document && dateCourte(d.date_document)].filter(Boolean).join(', '), vers: `/document/${d.id}`,
+      cle: `d-${d.id}`, icone: <IconeType type={d.type} />, nom: nomDoc(d), detail: [resumeDoc(d), d.date_document && dateCourte(d.date_document)].filter(Boolean).join(', '), vers: `/document/${d.id}`,
     })),
     ...lieux.filter((l) => sansAccent(l.nom).includes(mots)).slice(0, 4),
     { cle: 'question', icone: icone(MessageCircle), nom: `Demander « ${q.trim()} » à l’assistant`, detail: 'Nouvelle conversation', vers: `/assistant/nouvelle/${encodeURIComponent(q.trim())}` },

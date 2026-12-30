@@ -80,8 +80,10 @@ export interface Regle {
 }
 export interface EssaiRegle { attente: number; fichiers: string[]; ranges: number; exemples: { avant: string; nom: string; dossier: string }[] }
 
+/** Une ligne : ce qui est vide ne compte pas. `motif` : ce sont des expressions régulières. */
+export interface FiltreMail { expediteur: string; titre: string; motif?: boolean }
 export interface ReglagesMessagerie {
-  actif: boolean; client: string; filtres: { expediteur: string; titre: string }[]; tous: boolean; texte: boolean; remonter: number; frequence: Frequence
+  actif: boolean; client: string; surveiller: 'expediteurs' | 'titres' | 'deux'; filtres: FiltreMail[]; tous: boolean; texte: boolean; remonter: number; frequence: Frequence
 }
 export interface EtatMessagerie { en_cours: boolean; message: string; recus: number; dernier: string | null | undefined }
 export interface Messagerie { clients: { id: string; nom: string; utilisable: boolean; ouvert: boolean }[]; reglages: ReglagesMessagerie; etat: EtatMessagerie }
@@ -98,6 +100,8 @@ export interface Reglages {
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
   affichage: 'liste' | 'serree' | 'dossiers'
+  /** Nom de fichier montré : celui donné par Tiroir, ou celui d'origine. */
+  noms: 'tiroir' | 'origine'
   maj: { auto: boolean }
   regles: Regle[]
   messagerie: ReglagesMessagerie
@@ -111,7 +115,7 @@ export interface Etat {
   reglages: Reglages
   compte: { verifier: number; classe: number; doublon: number; file: number }
   en_cours: { id: number; origine: string; statut: Statut; source: string }[]
-  ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
+  ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; nom: string; parametres: string; /** Ce modèle se trompe souvent : Tiroir s'en tient à des réponses courtes. */ courtes: boolean; moteur: string; memoire: number; vitesse: number }
   modeles_dossier: string
   telechargement: { id: string; nom: string; fait: number; total: number; erreur: string } | null
   /** Mise à jour de Tiroir : « version » est vide s'il est à jour. */
@@ -134,12 +138,12 @@ export interface Etat {
 
 /** Modèle essayé avec Tiroir, avec l'avis calculé pour cet ordinateur. */
 export interface ModeleConseille {
-  id: string; nom: string; surnom: string; fichier: string; taille: number; attente: string; justes: number; sur: number
+  id: string; nom: string; parametres: string; surnom: string; fichier: string; taille: number; attente: string; justes: number; sur: number
   etat: 'conseille' | 'possible' | 'prudence' | 'impossible'; raison: string; present: boolean
 }
 export interface Catalogue { pc: string; modeles: ModeleConseille[] }
 
-export interface ModeleIa { moteur: string; modele: string; nom: string; taille: number; avis: 'adapte' | 'juste' | 'lourd' }
+export interface ModeleIa { moteur: string; modele: string; nom: string; parametres: string; taille: number; avis: 'adapte' | 'juste' | 'lourd' }
 
 export interface Tableau {
   du: string

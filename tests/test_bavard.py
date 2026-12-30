@@ -111,7 +111,7 @@ def test_un_document_de_la_reponse_precedente(rempli, monkeypatch):  # noqa: F81
     c, _, tete = poser(rempli, "Quelles factures sont à payer ?")
     _, _, suite = poser(rempli, "Résume la deuxième", c)
     assert [s["id"] for s in suite["sources"]] == [tete["sources"][1]["id"]] and suite["methode"] == "ia"
-    assert [m["role"] for m in vus[-1]] == ["system", "user", "assistant", "user"]  # l'IA connaît l'échange en cours
+    assert [m["role"] for m in vus[-2]] == ["system", "user", "assistant", "user"]  # l'IA connaît l'échange en cours
 
 
 # ---- avec l'IA
@@ -147,6 +147,43 @@ def test_un_chiffre_invente_est_signale(rempli, monkeypatch):  # noqa: F811
     assert "4 321" not in poser(rempli, "Combien reste-t-il à payer ?")[1]  # à côté d'un compte exact : retiré
     texte = poser(rempli, "Quand auront lieu les travaux de voirie ?")[1]
     assert "Attention" in texte and "4 321,00 €" in texte.split("Attention")[1] and "ne figure pas" in texte
+
+
+def test_l_ia_developpe_sa_reponse(rempli, monkeypatch):  # noqa: F811
+    """Une seconde demande complète la réponse. N'en restent que les phrases nouvelles et écrites dans le document."""
+    def dire(messages):
+        if messages[-1]["content"] != assistant.DETAILS:
+            return "Les travaux auront lieu du 11 au 15 janvier."
+        return suite
+
+    vus = brancher(rempli, monkeypatch, dire)
+    suite = "Le document indique que le stationnement sera interdit rue Inventée. Les travaux auront lieu du 11 au 15 janvier. Il ne précise pas qui paie. Une amende de 135 € est prévue. Pensez à prévenir vos clients."
+    monkeypatch.setattr(assistant, "extraits_pour_ia", lambda *a: "Travaux de voirie du 11 au 15 janvier. Le stationnement sera interdit rue Inventée.")
+    c, texte, tete = poser(rempli, "Quand auront lieu les travaux de voirie ?")
+    assert texte == "Les travaux auront lieu du 11 au 15 janvier.\n\nLe stationnement sera interdit rue Inventée." and tete["etapes"] == ["commentaire"]
+    assert [m["role"] for m in vus[-1]] == ["system", "user", "assistant", "user"] and vus[-1][:2] == vus[-2]  # même début : l'IA ne relit rien
+    assert rempli.base.un("SELECT contenu FROM messages WHERE conversation=? AND role='assistant'", c)["contenu"] == texte
+    # une panne pendant la suite n'abîme pas la réponse
+    suite = IaIndisponible("Plus assez de mémoire.")
+    assert poser(rempli, "Quand auront lieu les travaux de voirie ?")[1] == "Les travaux auront lieu du 11 au 15 janvier."
+
+
+def test_pas_de_suite_quand_l_ia_ne_sait_pas(rempli, monkeypatch):  # noqa: F811
+    vus = brancher(rempli, monkeypatch, "Les documents ne précisent pas le prix des travaux.")
+    poser(rempli, "Quand auront lieu les travaux de voirie ?")
+    assert len(vus) == 1 and "trois à six phrases" in vus[0][0]["content"]
+    rempli.base.regler(ia={**rempli.base.reglages()["ia"], "reponses": "courtes"})
+    monkeypatch.setattr(rempli.ia, "flux", lambda m, **k: vus.append(m) or iter(["Du 11 au 15 janvier."]))
+    poser(rempli, "Quand auront lieu les travaux de voirie ?")
+    assert len(vus) == 2 and "une à trois phrases" in vus[1][0]["content"]
+
+
+def test_un_modele_fragile_reste_bref(rempli, monkeypatch):  # noqa: F811
+    """Plus il parle, plus il se trompe : ni longue réponse ni suite, même si l'utilisateur les a choisies."""
+    vus = brancher(rempli, monkeypatch, "Du 11 au 15 janvier.")
+    rempli.base.regler(ia={**rempli.base.reglages()["ia"], "modele": "Qwen3.5-0.8B-Q8_0.gguf", "reponses": "developpees"})
+    assert poser(rempli, "Quand auront lieu les travaux de voirie ?")[1] == "Du 11 au 15 janvier."
+    assert len(vus) == 1 and "une à trois phrases" in vus[0][0]["content"] and rempli.ia.etat()["courtes"]
 
 
 def test_ia_en_panne_la_reponse_exacte_reste(rempli, monkeypatch):  # noqa: F811

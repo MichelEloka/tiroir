@@ -19,7 +19,10 @@ import types
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from email.utils import parseaddr
+from functools import lru_cache
+from math import factorial, log10
 from pathlib import Path
+from re import _parser as sre
 
 from .base import maintenant
 from .regles import cle, sans_accent
@@ -38,11 +41,73 @@ class Fermee(Exception):
 # --------------------------------------------------------------------------- choix des e-mails
 
 
-def verifier_filtres(filtres: object) -> list[dict]:
+SURVEILLER = {"expediteurs": ("expediteur",), "titres": ("titre",), "deux": ("expediteur", "titre")}
+
+
+def verifier_filtres(filtres: object, surveiller: object = "deux") -> list[dict]:
+    """`surveiller` : les adresses, les titres ou les deux. `motif` : la ligne est une expression régulière (« regex »)."""
+    if surveiller not in SURVEILLER:
+        raise ValueError("Choisissez les adresses, les titres ou les deux.")
     if not isinstance(filtres, list) or len(filtres) > 50:
         raise ValueError("Cinquante lignes au plus.")
-    res = [{c: " ".join(str(f.get(c) or "").split())[:200] for c in ("expediteur", "titre")} for f in filtres if isinstance(f, dict)]
-    return [f for f in res if any(f.values())]
+    res = [{**{c: " ".join(str(f.get(c) or "").split())[:200] if c in SURVEILLER[surveiller] else "" for c in ("expediteur", "titre")}, "motif": f.get("motif") is True} for f in filtres if isinstance(f, dict)]
+    res = [f for f in res if f["expediteur"] or f["titre"]]
+    for f in res:
+        if f["motif"]:
+            compiler(f["expediteur"]), compiler(f["titre"])
+    return res
+
+
+LETTRES = 150  # d'un titre ou d'une adresse, comparées à un motif
+ESSAIS = 2e8  # au pire, quelques secondes de recherche
+
+
+def _choix(motif) -> tuple[int, float]:
+    """Nombre de répétitions longues (« .* »), et autres façons de lire un texte avec ce motif (puissance de dix)."""
+    longues, autres = 0, 0.0
+    for op, v in motif:
+        n, a = 0, 0.0
+        if op in (sre.MAX_REPEAT, sre.MIN_REPEAT, sre.POSSESSIVE_REPEAT):
+            fois, (n, a) = min(v[1], LETTRES), _choix(v[2])
+            if fois > 1:  # une répétition dans une autre : « (a+)+ » se lit de mille façons
+                n, a = 0, (n * log10(LETTRES) + a) * fois
+            if fois - v[0] > 20:
+                n += 1
+            else:
+                a += log10(max(1, fois - v[0] + 1))
+        elif op is sre.BRANCH:
+            n, a = max(map(_choix, v[1]))
+            a += log10(len(v[1]))
+        else:
+            for x in v if isinstance(v, tuple) else (v,):
+                if isinstance(x, sre.SubPattern):
+                    n, a = (y + z for y, z in zip((n, a), _choix(x)))
+        longues, autres = longues + n, autres + a
+    return longues, autres
+
+
+def _trop_long(motif) -> bool:
+    """La recherche repart de chaque lettre du texte : c'est une répétition longue de plus."""
+    longues, autres = _choix(motif)
+    return (longues + 1) * log10(LETTRES) - log10(factorial(longues + 1)) + autres > log10(ESSAIS)
+
+
+@lru_cache(200)
+def compiler(motif: str) -> tuple[re.Pattern, re.Pattern]:
+    """Le motif tel quel, et sans ses accents : « releve » trouve aussi « Relevé »."""
+    try:
+        trouve = re.compile(motif, re.IGNORECASE), re.compile(sans_accent(motif), re.IGNORECASE)
+        complique = _trop_long(sre.parse(motif))
+    except (re.error, OverflowError, RecursionError):
+        raise ValueError(f"Tiroir ne comprend pas le motif « {motif} ». Vérifiez que chaque parenthèse et chaque crochet est refermé.") from None
+    if complique:
+        raise ValueError(f"Le motif « {motif} » est trop compliqué. Gardez trois répétitions (+ ou *) au plus, et aucune à l'intérieur d'une autre.")
+    return trouve
+
+
+def _motif(motif: str, *textes: str) -> bool:
+    exact, simple = compiler(motif)
+    return any(exact.search(x[:LETTRES]) or simple.search(sans_accent(x[:LETTRES])) for x in textes)
 
 
 def _expediteur(attendu: str, nom: str, adresse: str) -> bool:
@@ -60,10 +125,17 @@ def _titre(attendu: str, objet: str) -> bool:
     return any(m.strip() and m.strip() in o for m in sans_accent(attendu).lower().split(","))
 
 
+def convient(f: dict, nom: str, adresse: str, objet: str) -> bool:
+    """Une ligne : ce qui est vide ne compte pas, le reste doit correspondre."""
+    if f.get("motif"):
+        return (not f["expediteur"] or _motif(f["expediteur"], adresse, nom)) and (not f["titre"] or _motif(f["titre"], objet))
+    return (not f["expediteur"] or _expediteur(f["expediteur"], nom, adresse)) and (not f["titre"] or _titre(f["titre"], objet))
+
+
 def retenu(c: dict, nom: str, adresse: str, objet: str, pieces: bool) -> bool:
     if c["tous"]:
         return pieces
-    return any((not f["expediteur"] or _expediteur(f["expediteur"], nom, adresse)) and (not f["titre"] or _titre(f["titre"], objet)) for f in c["filtres"])
+    return any(convient(f, nom, adresse, objet) for f in c["filtres"])
 
 
 # --------------------------------------------------------------------------- Outlook classique

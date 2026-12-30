@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { envoyer } from './api'
 import { Bouton, Choix } from './composants'
+import { useSuite } from './suite'
 import type { Modele } from './types'
 
 export const ELEMENTS: [string, string][] = [
@@ -12,7 +13,8 @@ const DOSSIERS: [string, string][] = [['type', 'Type'], ['annee', 'Année'], ['m
 const nomElement = (e: string) => (e.startsWith('texte:') ? `« ${e.slice(6)} »` : ([...ELEMENTS, ...DOSSIERS].find((x) => x[0] === e)?.[1] ?? e))
 
 /** Compose le nom des fichiers et des dossiers, avec le résultat sous les yeux. */
-export function ConstructeurNom({ modele, changer, type }: { modele: Modele; changer: (m: Modele) => void; type?: string }) {
+export function ConstructeurNom({ modele: enregistre, changer: enregistrer, type }: { modele: Modele; changer: (m: Modele) => unknown; type?: string }) {
+  const [modele, changer] = useSuite(enregistre, enregistrer)
   const [exemple, setExemple] = useState<{ nom: string; dossier: string } | null>(null)
   useEffect(() => {
     let utile = true
@@ -27,19 +29,19 @@ export function ConstructeurNom({ modele, changer, type }: { modele: Modele; cha
         <p className="chemin">{exemple?.dossier.split(/[\\/]/).filter(Boolean).map((d) => <span key={d}>{d}</span>)}</p>
         <strong>{exemple?.nom ?? '…'}</strong>
       </div>
-      <Pieces titre="Nom du fichier" valeurs={modele.elements} choix={ELEMENTS} minimum={1} changer={(elements) => changer({ ...modele, elements })} />
-      <AjoutTexte nom="Texte fixe à ajouter" aide="Ajouter un texte fixe" ajouter={(x) => changer({ ...modele, elements: [...new Set([...modele.elements, x])] })} />
-      <Pieces titre="Rangement en dossiers" valeurs={modele.dossiers} choix={DOSSIERS} minimum={0} changer={(dossiers) => changer({ ...modele, dossiers })} vide="Tous les fichiers iront dans le même dossier." />
-      <AjoutTexte nom="Dossier à ajouter" aide="Ajouter un dossier" ajouter={(x) => changer({ ...modele, dossiers: [...new Set([...modele.dossiers, x])] })} />
+      <Pieces titre="Nom du fichier" valeurs={modele.elements} choix={ELEMENTS} minimum={1} changer={(elements) => changer({ elements })} />
+      <AjoutTexte nom="Texte fixe à ajouter" aide="Ajouter un texte fixe" ajouter={(x) => changer({ elements: [...new Set([...modele.elements, x])] })} />
+      <Pieces titre="Rangement en dossiers" valeurs={modele.dossiers} choix={DOSSIERS} minimum={0} changer={(dossiers) => changer({ dossiers })} vide="Tous les fichiers iront dans le même dossier." />
+      <AjoutTexte nom="Dossier à ajouter" aide="Ajouter un dossier" ajouter={(x) => changer({ dossiers: [...new Set([...modele.dossiers, x])] })} />
       <div className="options-nom">
         <div><span>Entre les éléments</span>
-          <Choix nom="Séparateur" valeur={modele.separateur} changer={(separateur) => changer({ ...modele, separateur })} options={[['_', 'Tiret bas _'], ['-', 'Tiret -'], [' - ', 'Tiret espacé'], [' ', 'Espace']]} />
+          <Choix nom="Séparateur" valeur={modele.separateur} changer={(separateur) => changer({ separateur })} options={[['_', 'Tiret bas _'], ['-', 'Tiret -'], [' - ', 'Tiret espacé'], [' ', 'Espace']]} />
         </div>
         <div><span>Format des dates</span>
-          <Choix nom="Format des dates" valeur={modele.format_date} changer={(format_date) => changer({ ...modele, format_date })} options={[['AAAA-MM-JJ', '2026-12-15'], ['AAAAMMJJ', '20261215'], ['JJ-MM-AAAA', '15-12-2026'], ['AAAA-MM', '2026-12']]} />
+          <Choix nom="Format des dates" valeur={modele.format_date} changer={(format_date) => changer({ format_date })} options={[['AAAA-MM-JJ', '2026-12-15'], ['AAAAMMJJ', '20261215'], ['JJ-MM-AAAA', '15-12-2026'], ['AAAA-MM', '2026-12']]} />
         </div>
         <div><span>Espaces dans les noms</span>
-          <Choix nom="Espaces" valeur={modele.espaces} changer={(espaces) => changer({ ...modele, espaces })} options={[['-', 'Remplacer par -'], ['_', 'Remplacer par _'], [' ', 'Garder']]} />
+          <Choix nom="Espaces" valeur={modele.espaces} changer={(espaces) => changer({ espaces })} options={[['-', 'Remplacer par -'], ['_', 'Remplacer par _'], [' ', 'Garder']]} />
         </div>
       </div>
     </div>

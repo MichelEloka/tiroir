@@ -1,9 +1,9 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Folder, Folders, LayoutList, MessageCircle, PenLine, Plus, Rows4, Search, Trash2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Folder, FolderOpen, Folders, LayoutList, MessageCircle, PenLine, Plus, Rows4, Search, Trash2, X, type LucideIcon } from 'lucide-react'
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { api, envoyer, lire, parametres, useLecture } from '../api'
-import { Bouton, Choix, ChoixCategorie, DemanderNom, detailDoc, Dialogue, iconeCategorie, IconeType, Page, Pastille, Source, titreDoc, useSuivi, Vide } from '../composants'
+import { Bouton, Choix, ChoixCategorie, DemanderNom, Dialogue, iconeCategorie, IconeType, Page, Pastille, resumeDoc, Source, useSuivi, Vide } from '../composants'
 import { aller, useTiroir } from '../contexte'
-import { dateCourte, euros, mois, moment, nomsType, pluriel, SUIVIS } from '../format'
+import { autreNomDit, dateCourte, euros, mois, moment, nomDoc, nomsType, pluriel, SUIVIS } from '../format'
 import { numeros } from '../pagination'
 import type { Categorie, Classement, Doc, Extrait, Reglages, Suivi, TypeDoc } from '../types'
 
@@ -42,7 +42,8 @@ export function Documents({ depart }: { depart?: string }) {
   const regler = (x: Partial<Regard>) => setR((v) => ({ ...v, page: 0, ...x }))
   useEffect(() => { history.replaceState({ liste: r }, '') }, [r])
 
-  const { affichage } = etat.reglages
+  const { affichage, noms } = etat.reglages
+  const parNom = noms === 'origine' ? 'origine' : 'nom'
   const parPage = PAR_PAGE[affichage]
   const cherche = useDeferredValue(q)
   const filtres = { ...selon?.filtres, ...cherche && { q: cherche }, emetteur, ...periode && { du: `${periode}${periode.length > 4 ? '' : '-01'}-01`, au: `${periode}${periode.length > 4 ? '' : '-12'}-31` }, tri, type: vue === 'tout' ? '' : vue, ...ETATS.find((e) => e[0] === suivi)![2] }
@@ -101,7 +102,7 @@ export function Documents({ depart }: { depart?: string }) {
 
   const colonne = (cle: string, nom: string, montant?: boolean) => (
     <button type="button" className={montant ? 'a-droite' : ''} aria-pressed={tri === cle} title={tri === cle ? 'Revenir aux derniers reçus' : `Trier par ${nom.toLowerCase()}`} onClick={() => regler({ tri: tri === cle ? 'recent' : cle })}>
-      {nom}{tri === cle && (cle === 'emetteur' ? <ArrowUp size={14} aria-hidden /> : <ArrowDown size={14} aria-hidden />)}
+      {nom}{tri === cle && (cle !== 'date' && cle !== 'montant' ? <ArrowUp size={14} aria-hidden /> : <ArrowDown size={14} aria-hidden />)}
     </button>
   )
 
@@ -110,7 +111,10 @@ export function Documents({ depart }: { depart?: string }) {
       large
       titre="Documents"
       sous={valeur && <>{pluriel(valeur.total, 'document')}{valeur.somme !== 0 && `, ${euros(valeur.somme)} TTC de factures`}</>}
-      actions={<a className="bouton simple" href={`/api/export.xlsx${parametres({ ...filtres, tri: 'date' })}`} download><Download size={17} aria-hidden />Exporter vers Excel</a>}
+      actions={<>
+        {!!valeur?.total && <Bouton icone={FolderOpen} title="Ouvrir sur l’ordinateur le dossier où ces documents sont rangés" onClick={() => tenter(() => envoyer(`/api/ouvrir-dossier${parametres(filtres)}`, { lieu: 'documents' }))}>Ouvrir le dossier</Bouton>}
+        <a className="bouton simple" href={`/api/export.xlsx${parametres({ ...filtres, tri: 'date' })}`} download><Download size={17} aria-hidden />Exporter vers Excel</a>
+      </>}
     >
       <div className="recherche">
         <Search size={19} aria-hidden />
@@ -154,6 +158,12 @@ export function Documents({ depart }: { depart?: string }) {
           {classes?.emetteurs.map((x) => <option key={x.nom} value={x.nom}>{x.nom} ({x.n})</option>)}
         </select>
         {(periode || emetteur || suivi) && !selon && <Bouton genre="discret" icone={X} onClick={() => regler({ periode: '', emetteur: '', suivi: '' })}>Tout afficher</Bouton>}
+        <div className="vue-liste">
+        <Choix nom="Nom des fichiers" valeur={noms} options={[['tiroir', 'Nouveaux noms'], ['origine', 'Noms d’origine']]} changer={async (n) => {
+          if (tri === parNom) regler({ tri: n === 'origine' ? 'origine' : 'nom' })
+          await tenter(() => api('PUT', '/api/reglages', { noms: n }))
+          await relire()
+        }} />
         <span className="affichages" role="radiogroup" aria-label="Affichage">
           {AFFICHAGES.map(([c, nom, Icone]) => (
             <button key={c} type="button" role="radio" aria-checked={affichage === c} aria-label={nom} title={nom} onClick={async () => {
@@ -163,6 +173,7 @@ export function Documents({ depart }: { depart?: string }) {
             }}><Icone size={18} aria-hidden /></button>
           ))}
         </span>
+        </div>
       </div>
       {categorie && categorie.origine !== 'base' && (
         <div className="gerer">
@@ -187,21 +198,21 @@ export function Documents({ depart }: { depart?: string }) {
         <div className={`table ${affichage === 'serree' ? 'serree' : ''}`}>
           <div className="table-tete">
             <label className="cocher"><input type="checkbox" checked={toutDansLaPage} ref={(e) => { if (e) e.indeterminate = !toutDansLaPage && docs.some((d) => choisis.has(d.id)) }} onChange={() => cocher(docs.map((d) => d.id), !toutDansLaPage)} aria-label="Tout choisir dans cette page" /></label>
-            {colonne('emetteur', 'Expéditeur')}
+            <span className="table-noms">{colonne(parNom, 'Nom du fichier')}{colonne('emetteur', 'Expéditeur')}</span>
             <span className="table-date">{colonne('date', 'Date')}</span>
             <span className="table-suivi">Suivi</span>
             {colonne('montant', 'Montant', true)}
           </div>
           {docs.map((d) => (
             <div
-              key={d.id} className={`table-ligne ${choisis.has(d.id) ? 'choisie' : ''}`} title={`${d.origine}, reçu le ${moment(d.recu)}`} draggable
-              onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', titreDoc(d)); setGlisses(choisis.has(d.id) ? [...choisis] : [d.id]) }}
+              key={d.id} className={`table-ligne ${choisis.has(d.id) ? 'choisie' : ''}`} title={[nomDoc(d), autreNomDit(d), `reçu le ${moment(d.recu)}`].filter(Boolean).join(', ')} draggable
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', nomDoc(d)); setGlisses(choisis.has(d.id) ? [...choisis] : [d.id]) }}
               onDragEnd={() => setGlisses([])}
             >
-              <button type="button" className="table-lien" onClick={() => ouvrirDoc(d)} aria-label={`Ouvrir ${titreDoc(d)}`} />
-              <label className="cocher"><input type="checkbox" checked={choisis.has(d.id)} onChange={() => cocher([d.id], !choisis.has(d.id))} aria-label={`Choisir ${titreDoc(d)}`} /></label>
+              <button type="button" className="table-lien" onClick={() => ouvrirDoc(d)} aria-label={`Ouvrir ${nomDoc(d)}`} />
+              <label className="cocher"><input type="checkbox" checked={choisis.has(d.id)} onChange={() => cocher([d.id], !choisis.has(d.id))} aria-label={`Choisir ${nomDoc(d)}`} /></label>
               <IconeType type={d.type} taille={affichage === 'serree' ? 15 : 18} />
-              <span className="ligne-doc-texte"><strong>{titreDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? detailDoc(d) : d.origine}</small>{valeur.extraits?.[d.id] && <Trouve t={valeur.extraits[d.id]!} />}</span>
+              <span className="ligne-doc-texte"><strong>{nomDoc(d)}</strong><small>{d.statut === 'classe' || d.statut === 'verifier' ? resumeDoc(d) : `Reçu le ${moment(d.recu)}`}</small>{valeur.extraits?.[d.id] && <Trouve t={valeur.extraits[d.id]!} />}</span>
               <span className="table-date">{dateCourte(d.date_document)}</span>
               <span className="table-suivi">
                 {d.statut === 'classe' && d.suivi ? (

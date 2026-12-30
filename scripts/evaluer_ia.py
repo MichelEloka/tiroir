@@ -70,7 +70,7 @@ def preparer(fichier: Path) -> dict:
             avant = len(envois)
             ev = list(assistant.repondre(t.base, t.ia, t.passages, q, []))
             t.passages.conversations.supprimer(next(e["conversation"] for e in ev if "conversation" in e))
-            return envois[-1] if len(envois) > avant else None
+            return envois[avant] if len(envois) > avant else None  # la réponse, pas la suite
 
         res = {"reponses": [(q, a, "", poser(q)) for q, a in REPONSES] + [(q, a, x, poser(q)) for q, a, x in NUANCES], "absentes": [(q, poser(q)) for q in ABSENTES + SANS_REPONSE]}
         for n in NOTES:
@@ -93,8 +93,10 @@ def preparer(fichier: Path) -> dict:
 
 class Banc:
     def __init__(self, modele: Path, coeurs: int, carte: str = ""):
+        from tiroir import catalogue
         from tiroir.traitement import Tiroir
 
+        self.courtes = catalogue.fragile(modele.name)  # comme l'application : pas de longue réponse avec un modèle qui se trompe souvent
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         d = Path(self.tmp.name)
         (d / "modeles").mkdir()
@@ -105,12 +107,18 @@ class Banc:
         if carte:
             self.ia.dossiers = [d, Path(carte)]
 
-    def poser(self, messages: list[dict]) -> tuple[str, float, float]:
+    def poser(self, messages: list[dict]) -> tuple[str, float, float, str, float]:
+        """Réponse, attente du premier mot, durée de la réponse, puis ce que l'application y ajoute et la durée totale."""
+        from tiroir.assistant import developper
+
         debut, premier, texte = time.perf_counter(), 0.0, ""
-        for bout in self.ia.flux(messages, maxi=600):
+        if self.courtes:
+            messages = [{**m, "content": m["content"].replace("trois à six", "une à trois")} if m["role"] == "system" else m for m in messages]
+        for bout in self.ia.flux(messages, maxi=250 if self.courtes else 600):
             premier = premier or time.perf_counter() - debut
             texte += bout
-        return texte, premier, time.perf_counter() - debut
+        reponse = time.perf_counter() - debut
+        return texte, premier, reponse, "" if self.courtes else " ".join(developper(self.ia, messages, texte)), time.perf_counter() - debut
 
     def fermer(self) -> None:
         self.ia.eteindre()
@@ -121,6 +129,13 @@ class Banc:
 
 def plat(t: str) -> str:
     return " ".join(t.replace("’", "'").replace("**", "").split()).lower()
+
+
+def debut(r: str) -> str:
+    """La première phrase, celle que l'on retient. Une longue réponse finit souvent par contenir le bon chiffre, après s'être trompée."""
+    r = plat(re.sub(r"^\W+", "", r))
+    fin = re.search(r"[.!?](?=\s|$)", r[40:])  # « Oui. » seul ne dit rien
+    return r[: 40 + fin.end()] if fin else r
 
 
 def fournie(bon: str, m: list[dict]) -> bool:
@@ -139,12 +154,13 @@ def qualite(modele: Path, coeurs: int, cas: dict, carte: str) -> dict:
             for q, bon, faux, m in cas[jeu]:
                 if not fournie(bon, m):
                     continue
-                r = b.poser(m)[0] if m else ""
+                r, _, _, suite, _ = b.poser(m) if m else ("", 0, 0, "", 0)
                 fichier = re.search(r"scan_\d{4}", r)
-                res[jeu].append({"q": q, "r": r, "juste": bool(re.search(bon, plat(r)) and not (faux and re.search(faux, plat(r)))), "cite": bool(fichier) and fichier[0] in m[-1]["content"]})
+                juger = lambda x: bool(re.search(bon, x) and not (faux and re.search(faux, x)))  # noqa: B023, E731
+                res[jeu].append({"q": q, "r": r, "suite": suite, "juste": juger(debut(r)), "plus loin": juger(plat(f"{r} {suite}")), "cite": bool(fichier) and fichier[0] in m[-1]["content"]})
         for q, m in absentes:
             r = b.poser(m)[0] if m else "(écarté par la recherche, sans IA) aucun document"
-            res["absentes"].append({"q": q, "r": r, "juste": bool(REFUS.search(plat(r))), "ia": bool(m)})
+            res["absentes"].append({"q": q, "r": r, "juste": bool(REFUS.search(debut(r))), "ia": bool(m)})
         for nom, texte, attendu in cas["champs"]:
             try:
                 lu = mod_ia.extraire(b.ia, texte, list(attendu), ["Société Modèle"], [c["nom"] for c in b.t.base.categories.toutes().values()])
@@ -163,8 +179,8 @@ def qualite(modele: Path, coeurs: int, cas: dict, carte: str) -> dict:
             res["champs"].append({"nom": nom, "n": len(attendu), "faux": faux})
     finally:
         b.fermer()
-    n = lambda l: f"{sum(x['juste'] for x in l)}/{len(l)}"  # noqa: E731
-    res["bilan"] = {"réponses justes": n(res["reponses"]), "source citée": f"{sum(x['cite'] for x in res['reponses'])}/{len(res['reponses'])}", "avec note": n(res["notes"]), "aveux d'ignorance": n([x for x in res["absentes"] if x["ia"]]),
+    n = lambda l, c="juste": f"{sum(x[c] for x in l)}/{len(l)}"  # noqa: E731
+    res["bilan"] = {"réponses justes": n(res["reponses"]), "dans tout le texte": n(res["reponses"], "plus loin"), "lettres": sum(len(x["r"] + x["suite"]) for x in res["reponses"]) // max(1, len(res["reponses"])), "développées": f"{sum(bool(x['suite']) for x in res['reponses'])}/{len(res['reponses'])}", "source citée": f"{sum(x['cite'] for x in res['reponses'])}/{len(res['reponses'])}", "avec note": n(res["notes"]), "aveux d'ignorance": n([x for x in res["absentes"] if x["ia"]]),
                     "champs justes": f"{sum(x['n'] - len(x['faux']) for x in res['champs'])}/{sum(x['n'] for x in res['champs'])}"}
     return res
 
@@ -200,7 +216,7 @@ def vitesse(modele: Path, coeurs: int, cas: dict, processeurs: list[int]) -> dic
         fini.append(1)
         b.fermer()
     moyenne = lambda i: round(sum(m[i] for m in mesures) / len(mesures), 1)  # noqa: E731
-    return {"modele": modele.name, "coeurs": coeurs, "chargement": round(charge, 1), "premier mot": moyenne(1), "réponse complète": moyenne(2), "mots/s": round(sum(len(m[0].split()) for m in mesures) / sum(m[2] - m[1] for m in mesures), 1),
+    return {"modele": modele.name, "coeurs": coeurs, "chargement": round(charge, 1), "premier mot": moyenne(1), "réponse": moyenne(2), "avec la suite": moyenne(4), "mots/s": round(sum(len(m[0].split()) for m in mesures) / sum(m[2] - m[1] for m in mesures), 1),
             "lettres lues": sum(lus) // len(lus), "mémoire Go": round(pic[0] / 1e9, 2), "étalon": round(etalon, 3)}
 
 

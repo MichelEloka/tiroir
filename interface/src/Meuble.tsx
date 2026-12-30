@@ -111,7 +111,7 @@ function TemoinIa() {
         <strong>IA locale</strong>
         <small>{ETATS_IA[ia.etat]}{ia.etat === 'prete' && ia.memoire > 0 && `, ${taille(ia.memoire)}`}</small>
         {t && <small>{t.erreur ? 'Modèle à reprendre' : `Téléchargement, ${Math.floor((t.fait / t.total) * 100)} %`}</small>}
-        {connectee && <small className="modele" title={ia.modele}>{ia.modele.replace(/\.gguf$/, '')}</small>}
+        {connectee && <small className="modele" title={[ia.nom, ia.parametres].filter(Boolean).join(', ')}>{ia.nom}</small>}
       </a>
       <Interrupteur nom="IA locale" actif={connectee} changer={basculer} />
     </section>

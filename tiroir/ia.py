@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import regles, systeme
+from . import catalogue, regles, systeme
 
 CONTEXTE = 4096
 Go = 1024**3
@@ -91,12 +91,12 @@ class Ia:
         if self.executable():
             for f in sorted(f for d in self.dossiers for f in (d / "modeles").glob("*.gguf")):
                 if "mmproj" not in f.name.lower():
-                    res.append({"moteur": "llamacpp", "modele": f.name, "nom": f.stem, "taille": f.stat().st_size})
+                    res.append({"moteur": "llamacpp", "modele": f.name, **catalogue.presenter(f.name), "taille": f.stat().st_size})
         try:
             socket.create_connection(("127.0.0.1", port_ollama()), 0.3).close()  # réponse immédiate si Ollama n'est pas là
             for m in json.load(_appel(port_ollama(), "GET", "/api/tags", delai=1.5)).get("models", []):
                 if "completion" in m.get("capabilities", ["completion"]) and m.get("size"):
-                    res.append({"moteur": "ollama", "modele": m["name"], "nom": m["name"], "taille": m["size"]})
+                    res.append({"moteur": "ollama", "modele": m["name"], **catalogue.presenter(m["name"], (m.get("details") or {}).get("parameter_size") or ""), "taille": m["size"]})
         except (OSError, ValueError, http.client.HTTPException):
             pass
         totale = systeme.memoire()["totale"]
@@ -132,7 +132,7 @@ class Ia:
             etat = "absente"
         else:
             etat = self.activite or ("prete" if self._en_memoire() else "veille")
-        return {"etat": etat, "moteur": c["moteur"], "modele": c["modele"], "memoire": self.memoire() if c["connectee"] else 0, "vitesse": self.vitesse}
+        return {"etat": etat, "moteur": c["moteur"], "modele": c["modele"], **(catalogue.presenter(c["modele"]) if c["modele"] else {"nom": "", "parametres": ""}), "courtes": catalogue.fragile(c["modele"]), "memoire": self.memoire() if c["connectee"] else 0, "vitesse": self.vitesse}
 
     def _en_memoire(self) -> bool:
         c = self.config()

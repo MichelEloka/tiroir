@@ -121,6 +121,21 @@ def test_de_la_reponse_a_la_liste_et_resume_sur_la_fiche():
             page.get_by_role("button", name="Tout afficher").click()
             page.get_by_text("60 documents", exact=False).first.wait_for()
 
+            # le résumé d'un document cité s'affiche au survol, sur le document comme sur son nom dans le texte
+            page.get_by_role("link", name="Assistant", exact=True).click()
+            page.get_by_label("Votre question").fill("Comment s'appelle maintenant scan_0007.pdf ?")
+            page.keyboard.press("Enter")
+            bulle = page.get_by_role("tooltip")
+            for cite in (page.locator(".source", has_text="scan_0007.pdf").last, page.locator(".lien-doc", has_text="scan_0007.pdf").last):
+                cite.hover()
+                bulle.get_by_text("Nettoyage des bureaux et papier A4.").wait_for()
+                page.keyboard.press("Escape")
+                bulle.wait_for(state="detached")
+                page.mouse.move(2, 2)
+            page.locator(".lien-doc", has_text="scan_0007.pdf").last.click()
+            page.wait_for_url("**/#/document/8")
+            assert bulle.count() == 0
+
             # sans IA connectée, un résumé déjà écrit reste lisible, mais ne se refait pas
             page.evaluate("location.hash = '/document/8'")
             page.get_by_role("heading", name="Résumé").wait_for()

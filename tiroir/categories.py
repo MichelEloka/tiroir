@@ -108,6 +108,10 @@ def propre(nom: str) -> str:
     return nom[:1].upper() + nom[1:] if len(re.findall(r"[^\W\d_]", nom)) >= 2 else ""
 
 
+def singulier(k: str) -> str:
+    return re.sub(r"(\w{3,})s\b", r"\1", k)
+
+
 class Categories:
     def __init__(self, base):
         self.base = base
@@ -163,12 +167,12 @@ class Categories:
         if not k:
             return None
         lignes = self._lignes()
-        for forme in (k, re.sub(r"(\w{3,})s\b", r"\1", k)):
+        for forme in (k, singulier(k)):
             i = SYNONYMES.get(forme, forme.replace(" ", "-"))
             if i in BASE or i in lignes:
                 return self.suivre(i, lignes)
             for r in lignes.values():
-                if r["vers"] is None and forme in (cle(r["nom"]), cle(pluriel(r["nom"]))):
+                if r["vers"] is None and forme in (cle(r["nom"]), cle(pluriel(r["nom"])), singulier(cle(r["nom"]))):
                     return r["cle"]
         for i, v in BASE.items():
             if k == cle(v[1]):
@@ -185,7 +189,7 @@ class Categories:
         if deja := self.trouver(nom):
             return deja
         k = cle(nom)
-        simple = SYNONYMES.get(k) or SYNONYMES.get(re.sub(r"(\w{3,})s\b", r"\1", k)) or next((ident(n) for n, _, m in GENRES if re.match(rf"(?:{m})", k)), None)
+        simple = SYNONYMES.get(k) or SYNONYMES.get(singulier(k)) or next((ident(n) for n, _, m in GENRES if re.match(rf"(?:{m})", k)), None)
         if simple:
             nom = CONNUS[simple][0] if simple in CONNUS else nom
             if deja := self.trouver(nom):
