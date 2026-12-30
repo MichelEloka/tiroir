@@ -268,6 +268,8 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .source .source-fichier { white-space: normal; overflow-wrap: anywhere; }
 .source q { display: -webkit-box; margin-top: 7px; padding-left: 11px; border-left: 3px solid var(--surligneur); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 14px; line-height: 1.5; quotes: none; }
 .apprend { padding-bottom: 6px; }
+.source .source-resume { display: -webkit-box; margin-top: 6px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; line-height: 1.5; color: var(--encre); }
+.source-resume b { margin-right: 4px; font-weight: 600; color: var(--encre-2); }
 .consultes { margin: 6px 0 -4px; font-weight: 600; color: var(--encre-2); }
 .ligne-action { display: flex; align-items: center; gap: 2px; }
 .ligne-action .ligne-doc { min-width: 0; }
@@ -319,6 +321,9 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .surligne { background: rgb(255 225 77 / 0.42); }
 .surligne:hover { background: rgb(255 214 31 / 0.65); }
 .surligne.vise { background: #ffdc2b; box-shadow: 0 0 0 3px #ffdc2b; }
+.fiche-resume { display: grid; gap: 8px; }
+.fiche-resume p { margin: 0; line-height: 1.55; }
+.fiche-resume .rangee { justify-content: space-between; min-height: 34px; }
 .fiche-champs { display: grid; gap: 16px; }
 .fiche-champs fieldset { display: grid; gap: 16px; }
 .fiche-champs fieldset:disabled { opacity: 0.6; }
@@ -371,6 +376,9 @@ button.pastille:not(:disabled):hover { box-shadow: 0 0 0 1.5px currentColor; }
 .intercalaires .ajouter:hover { background: var(--action-doux); }
 .intercalaires .cible { background: none; box-shadow: inset 0 0 0 1.5px var(--trait-fort); }
 .intercalaires [data-survol] { background: var(--action-doux); box-shadow: inset 0 0 0 2px var(--action); }
+.selon { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 6px 6px 6px 14px; border-radius: 9px; background: var(--creux); }
+.selon span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.selon > svg { flex: none; color: var(--encre-2); }
 .gerer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -6px 0 10px; }
 .gerer small { margin-right: 6px; }
 .tiroirs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }

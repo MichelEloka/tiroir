@@ -22,17 +22,19 @@ CREATE TABLE IF NOT EXISTS documents(
   sortie TEXT, doublon_de INTEGER, pages INTEGER DEFAULT 0, apercus INTEGER DEFAULT 0,
   segments TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '{}', texte TEXT NOT NULL DEFAULT '',
   duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT, date_fichier TEXT,
-  courriel INTEGER, regle INTEGER, replacer INTEGER NOT NULL DEFAULT 0
+  courriel INTEGER, regle INTEGER, replacer INTEGER NOT NULL DEFAULT 0, resume TEXT
 );
 CREATE INDEX IF NOT EXISTS i_empreinte ON documents(empreinte);
 CREATE INDEX IF NOT EXISTS i_statut ON documents(statut);
 CREATE INDEX IF NOT EXISTS i_date ON documents(date_document);
+CREATE INDEX IF NOT EXISTS i_sans_resume ON documents(recu) WHERE resume IS NULL AND statut IN ('classe','verifier');
 CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(nom, emetteur, numero, objet, texte, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS passages(
   id INTEGER PRIMARY KEY, document INTEGER NOT NULL, rang INTEGER NOT NULL, page INTEGER NOT NULL, texte TEXT NOT NULL, segments TEXT NOT NULL, vecteur BLOB
 );
 CREATE INDEX IF NOT EXISTS i_passages ON passages(document);
 CREATE INDEX IF NOT EXISTS i_sans_vecteur ON passages(id) WHERE vecteur IS NULL;
+CREATE INDEX IF NOT EXISTS i_resumes ON passages(document) WHERE rang=-1;
 CREATE VIRTUAL TABLE IF NOT EXISTS passages_mots USING fts5(texte, content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS categories(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, origine TEXT NOT NULL, creee TEXT NOT NULL, vers TEXT);
 CREATE TABLE IF NOT EXISTS titres(titre TEXT PRIMARY KEY, categorie TEXT NOT NULL);
@@ -70,6 +72,8 @@ EVOLUTIONS: list[str] = [
     # 0.5.0 : e-mail d'origine, règle appliquée, copie à déplacer. Les nouvelles tables sont créées par SCHEMA.
     """ALTER TABLE documents ADD COLUMN courriel INTEGER; ALTER TABLE documents ADD COLUMN regle INTEGER;
        ALTER TABLE documents ADD COLUMN replacer INTEGER NOT NULL DEFAULT 0""",
+    # 0.6.0 : résumé écrit par l'IA locale. NULL : à faire ; vide : rien de sûr à en dire.
+    "ALTER TABLE documents ADD COLUMN resume TEXT",
 ]
 
 
@@ -79,7 +83,7 @@ class DonneesTropRecentes(Exception):
 
 LEGERES = (
     "id, origine, source, statut, suivi, methode, doutes, type, date_document, emetteur, numero, objet, date_echeance, "
-    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite, date_fichier, courriel, regle"
+    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite, date_fichier, courriel, regle, resume"
 )
 
 DEFAUTS = {
@@ -89,7 +93,7 @@ DEFAUTS = {
     "frequence": {"mode": "jour", "heure": "20:00", "jour": 0},
     "modele": MODELE_DEFAUT,
     "mes_noms": [],
-    "ia": {"connectee": True, "auto": True, "moteur": "", "modele": "", "usage": "econome", "repos": 120, "carte_graphique": True},
+    "ia": {"connectee": True, "auto": True, "moteur": "", "modele": "", "usage": "econome", "repos": 120, "carte_graphique": True, "resumes": True, "reponses": "developpees"},
     "coeurs": 0,
     "alerte_jours": 7,
     "theme": "auto",

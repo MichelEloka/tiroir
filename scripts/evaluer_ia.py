@@ -107,7 +107,7 @@ class Banc:
 
     def poser(self, messages: list[dict]) -> tuple[str, float, float]:
         debut, premier, texte = time.perf_counter(), 0.0, ""
-        for bout in self.ia.flux(messages, maxi=350):
+        for bout in self.ia.flux(messages, maxi=600):
             premier = premier or time.perf_counter() - debut
             texte += bout
         return texte, premier, time.perf_counter() - debut

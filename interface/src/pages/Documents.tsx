@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Folder, Folders, LayoutList, PenLine, Plus, Rows4, Search, Trash2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Folder, Folders, LayoutList, MessageCircle, PenLine, Plus, Rows4, Search, Trash2, X, type LucideIcon } from 'lucide-react'
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { api, envoyer, lire, parametres, useLecture } from '../api'
 import { Bouton, Choix, ChoixCategorie, DemanderNom, detailDoc, Dialogue, iconeCategorie, IconeType, Page, Pastille, Source, titreDoc, useSuivi, Vide } from '../composants'
@@ -21,29 +21,32 @@ const majuscule = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const nomPeriode = (p: string) => (p.length > 4 ? majuscule(mois(p, true)) : p)
 
 /** Ce que l'on regarde. Gardé avec l'adresse de la page : « Retour » depuis un document rend la même liste, au même endroit. */
-interface Regard { q: string; suivi: string; vue: TypeDoc | 'tout'; tri: string; page: number; periode: string; emetteur: string }
-const DEPART: Regard = { q: '', suivi: '', vue: 'tout', tri: 'recent', page: 0, periode: '', emetteur: '' }
+interface Regard { q: string; suivi: string; vue: TypeDoc | 'tout'; tri: string; page: number; periode: string; emetteur: string
+  /** Question posée à l'assistant, dont on regarde tous les documents. Ses filtres s'ajoutent à ceux de la page. */
+  selon: { question: string; filtres: Record<string, string | number | boolean> } | null
+}
+const DEPART: Regard = { q: '', suivi: '', vue: 'tout', tri: 'recent', page: 0, periode: '', emetteur: '', selon: null }
 
 export function Documents({ depart }: { depart?: string }) {
   const { etat, version, relire, tenter, avertir } = useTiroir()
   const suivre = useSuivi()
   const [r, setR] = useState<Regard>(() => history.state?.liste ?? {
-    ...DEPART, suivi: ETATS.some((e) => e[0] === depart) ? depart! : '', vue: etat.categories.some((c) => c.cle === depart) ? depart! : 'tout',
+    ...DEPART, ...history.state?.depuis, ...depart && { suivi: ETATS.some((e) => e[0] === depart) ? depart! : '', vue: etat.categories.some((c) => c.cle === depart) ? depart! : 'tout' },
   })
   const place = useRef<number>(history.state?.y ?? 0)
   const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set())
   const [glisses, setGlisses] = useState<number[]>([])
   const [tousOnglets, setTousOnglets] = useState(false)
   const [dialogue, setDialogue] = useState<'nouvelle' | 'renommer' | 'supprimer' | 'retirer' | null>(null)
-  const { q, suivi, vue, tri, page, periode, emetteur } = r
+  const { q, suivi, vue, tri, page, periode, emetteur, selon } = r
   const regler = (x: Partial<Regard>) => setR((v) => ({ ...v, page: 0, ...x }))
   useEffect(() => { history.replaceState({ liste: r }, '') }, [r])
 
   const { affichage } = etat.reglages
   const parPage = PAR_PAGE[affichage]
   const cherche = useDeferredValue(q)
-  const filtres = { q: cherche, emetteur, du: periode && `${periode}${periode.length > 4 ? '' : '-01'}-01`, au: periode && `${periode}${periode.length > 4 ? '' : '-12'}-31`, tri, type: vue === 'tout' ? '' : vue, ...ETATS.find((e) => e[0] === suivi)![2] }
-  const enDossiers = affichage === 'dossiers' && !cherche && !emetteur && !periode
+  const filtres = { ...selon?.filtres, ...cherche && { q: cherche }, emetteur, ...periode && { du: `${periode}${periode.length > 4 ? '' : '-01'}-01`, au: `${periode}${periode.length > 4 ? '' : '-12'}-31` }, tri, type: vue === 'tout' ? '' : vue, ...ETATS.find((e) => e[0] === suivi)![2] }
+  const enDossiers = affichage === 'dossiers' && !cherche && !emetteur && !periode && !selon
   const { valeur: classes } = useLecture<Classement>(`/api/classement${parametres(filtres)}`, version)
   const { valeur } = useLecture<{ total: number; somme: number; documents: Doc[]; extraits?: Record<number, string> }>(`/api/documents${parametres({ ...filtres, limite: parPage, debut: page * parPage })}`, version)
   const docs = valeur?.documents ?? []
@@ -130,6 +133,12 @@ export function Documents({ depart }: { depart?: string }) {
         {etat.categories.length > ONGLETS_VUS && !glisses.length && <button type="button" className="ajouter" onClick={() => setTousOnglets(!tousOnglets)}>{tousOnglets ? 'Voir moins' : `Voir ${etat.categories.length - onglets.length} autres`}</button>}
         <button type="button" className="ajouter" onClick={() => setDialogue('nouvelle')}><Plus size={15} aria-hidden />Catégorie</button>
       </div>
+      {selon && (
+        <p className="selon">
+          <MessageCircle size={16} aria-hidden /><span>Les documents de la réponse à « {selon.question} »</span>
+          <Bouton genre="discret" icone={X} onClick={() => setR(DEPART)}>Tout afficher</Bouton>
+        </p>
+      )}
       <div className="tiroirs">
         <select aria-label="Suivi" value={suivi} onChange={(e) => regler({ suivi: e.target.value })}>
           {ETATS.map(([c, nom]) => <option key={c} value={c}>{nom}</option>)}
@@ -144,7 +153,7 @@ export function Documents({ depart }: { depart?: string }) {
           {emetteur === SANS ? <option value={SANS}>Sans expéditeur</option> : emetteur && !classes?.emetteurs.some((x) => x.nom === emetteur) && <option value={emetteur}>{emetteur} (0)</option>}
           {classes?.emetteurs.map((x) => <option key={x.nom} value={x.nom}>{x.nom} ({x.n})</option>)}
         </select>
-        {(periode || emetteur || suivi) && <Bouton genre="discret" icone={X} onClick={() => regler({ periode: '', emetteur: '', suivi: '' })}>Tout afficher</Bouton>}
+        {(periode || emetteur || suivi) && !selon && <Bouton genre="discret" icone={X} onClick={() => regler({ periode: '', emetteur: '', suivi: '' })}>Tout afficher</Bouton>}
         <span className="affichages" role="radiogroup" aria-label="Affichage">
           {AFFICHAGES.map(([c, nom, Icone]) => (
             <button key={c} type="button" role="radio" aria-checked={affichage === c} aria-label={nom} title={nom} onClick={async () => {

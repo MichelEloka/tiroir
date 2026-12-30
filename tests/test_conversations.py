@@ -104,7 +104,7 @@ def test_note_retrouvee_dans_une_autre_conversation(rempli):  # noqa: F811
 
 def test_l_ia_recoit_l_echange_date_mais_pas_les_anciens_totaux(rempli, monkeypatch):  # noqa: F811
     vus = []
-    monkeypatch.setattr(rempli.ia, "flux", lambda m, **k: vus.append(m) or iter(["Les travaux de voirie ont lieu du 11 au 15 janvier."]))
+    monkeypatch.setattr(rempli.ia, "flux", lambda m, **k: vus.append(m) or iter(["Les travaux de voirie ont lieu du 11 au 15 janvier." if "voirie" in m[-1]["content"].split("Question :")[-1] else "Une seule facture attend."]))
     rempli.base.regler(ia={"connectee": True, "auto": False, "moteur": "ollama", "modele": "essai"})
     c, _, _ = poser(rempli, "Quand auront lieu les travaux de voirie ?")
     dater(rempli, c, "2026-11-02")

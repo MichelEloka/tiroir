@@ -19,6 +19,7 @@ from .conversations import Conversations
 from .regles import cle, rangees
 
 VISE, MAXI = 350, 650  # lettres : assez pour garder le sens, assez court pour une réponse rapide
+RESUME = -1  # rang du résumé, à part des vrais passages
 LOT = 16  # passages calculés d'un coup : un document qui arrive n'attend jamais longtemps
 # Réglés avec scripts/evaluer_recherche.py
 POIDS_MOTS = 0.3
@@ -73,14 +74,29 @@ class Passages:
 
     def ranger(self, ident: int) -> None:
         """Remplace les passages d'un document par ceux de sa dernière lecture."""
-        d = self.base.un("SELECT segments, texte FROM documents WHERE id=?", ident)
+        d = self.base.un("SELECT segments, texte, resume FROM documents WHERE id=?", ident)
         lus = decouper(json.loads(d["segments"])) or [{"page": 0, "texte": d["texte"][:MAXI], "segments": []}]
         with self.base.transaction():
             self.base.ecrire("DELETE FROM passages_mots WHERE rowid IN (SELECT id FROM passages WHERE document=?)", ident)
             self.base.ecrire("DELETE FROM passages WHERE document=?", ident)
             for n, p in enumerate(lus):
-                i = self.base.ecrire("INSERT INTO passages(document,rang,page,texte,segments) VALUES(?,?,?,?,?)", ident, n, p["page"], p["texte"], json.dumps(p["segments"]))
-                self.base.ecrire("INSERT INTO passages_mots(rowid,texte) VALUES(?,?)", i, p["texte"])
+                self._ajouter(ident, n, p)
+            if d["resume"]:
+                self._ajouter(ident, RESUME, {"page": 0, "texte": d["resume"], "segments": []})
+
+    def _ajouter(self, ident: int, rang: int, p: dict) -> None:
+        i = self.base.ecrire("INSERT INTO passages(document,rang,page,texte,segments) VALUES(?,?,?,?,?)", ident, rang, p["page"], p["texte"], json.dumps(p["segments"]))
+        self.base.ecrire("INSERT INTO passages_mots(rowid,texte) VALUES(?,?)", i, p["texte"])
+
+    def resumer(self, ident: int, resume: str) -> None:
+        """Garde le résumé d'un document avec ses passages : une question peut le retrouver par son sens."""
+        with self.base.transaction():
+            self.base.changer(ident, resume=resume)
+            self.base.ecrire("DELETE FROM passages_mots WHERE rowid IN (SELECT id FROM passages WHERE document=? AND rang=-1)", ident)
+            self.base.ecrire("DELETE FROM passages WHERE document=? AND rang=-1", ident)
+            if resume:
+                self._ajouter(ident, RESUME, {"page": 0, "texte": resume, "segments": []})
+        # pas dans la table « recherche » : « 8 documents mentionnent… » doit rester vrai mot pour mot
 
     def avancer(self) -> bool:
         """Une petite part du travail en attente. Faux quand tout est fait."""
@@ -109,7 +125,8 @@ class Passages:
         return bool(self.base.un("SELECT 1 FROM documents WHERE statut IN ('attente','lecture')") or (not self.panne and self.base.un("SELECT 1 FROM passages WHERE vecteur IS NULL")))
 
     def etat(self) -> dict:
-        n = self.base.un("SELECT (SELECT COUNT(*) FROM passages) passages, (SELECT COUNT(*) FROM passages WHERE vecteur IS NULL) attente, (SELECT COUNT(*) FROM souvenirs) souvenirs")
+        n = self.base.un("SELECT (SELECT COUNT(*) FROM passages) passages, (SELECT COUNT(*) FROM passages WHERE vecteur IS NULL) attente, (SELECT COUNT(*) FROM souvenirs) souvenirs, (SELECT COUNT(*) FROM passages WHERE rang=-1) resumes, "
+                         "(SELECT COUNT(*) FROM documents WHERE resume IS NULL AND statut IN ('classe','verifier')) a_resumer")
         return {**n, "sens": not self.panne}
 
     # ---- recherche
@@ -155,7 +172,7 @@ class Passages:
     def extraits(self, question: str, passages: list[dict]) -> dict[int, dict]:
         """Pour chaque document, l'endroit précis à montrer : les deux lignes du meilleur passage les plus proches de la question, puis la suite."""
         meilleurs: dict[int, dict] = {}
-        for p in passages:
+        for p in sorted(passages, key=lambda p: p["rang"] == RESUME):  # le texte du document vaut mieux que son résumé
             meilleurs.setdefault(p["document"], p)
         fenetres = []  # (document, première ligne, texte)
         for d, p in meilleurs.items():
@@ -173,5 +190,5 @@ class Passages:
         res = {}
         for d, p in meilleurs.items():
             i = notes[d][1]
-            res[d] = {"page": p["page"], "texte": ("… " if i else "") + "\n".join(p["texte"].split("\n")[i:]), "segments": [s for l in p["segments"][i : i + 2] for s in l]}
+            res[d] = {"page": p["page"], "texte": ("… " if i else "") + "\n".join(p["texte"].split("\n")[i:]), "segments": [s for l in p["segments"][i : i + 2] for s in l], **({"resume": True} if p["rang"] == RESUME else {})}
         return res

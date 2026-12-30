@@ -143,6 +143,14 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
         <p className="discret">{ia.usage === 'econome' ? 'Conseillé : l’IA ne répond que sur les informations manquantes, puis libère la mémoire.' : 'Plus lent : l’IA relit tout, même les documents déjà clairs.'}</p>
       </section>
       <section>
+        <h2>Réponses de l’assistant</h2>
+        <Choix nom="Réponses de l’assistant" valeur={ia.reponses} changer={(reponses) => changer({ ia: { reponses } })} options={[['developpees', 'Développées'], ['courtes', 'Courtes']]} />
+        <p className="discret">{ia.reponses === 'developpees' ? 'L’IA explique sa réponse et parle de chaque document trouvé. Les comptes et les totaux restent calculés par Tiroir.' : 'Plus rapide : l’essentiel en une ou deux phrases, sans commentaire sur les totaux.'}</p>
+      </section>
+      <label className="ligne-reglage"><span><strong>Résumer chaque document</strong><small>L’IA écrit deux ou trois phrases par document, et l’assistant s’en sert pour vos recherches. Les nouveaux sont résumés à leur arrivée, les anciens quand vous n’utilisez pas l’ordinateur.{etat.passages.resumes > 0 && ` ${pluriel(etat.passages.resumes, 'résumé écrit', 'résumés écrits')}.`}{ia.resumes && ia.connectee && etat.passages.a_resumer > 0 && ` ${pluriel(etat.passages.a_resumer, 'document attend', 'documents attendent')} le leur.`}</small></span>
+        <Interrupteur nom="Résumer chaque document" actif={ia.resumes} changer={(v) => changer({ ia: { resumes: v } })} />
+      </label>
+      <section>
         <h2>Libérer la mémoire après</h2>
         <Choix nom="Mise en veille" valeur={String(ia.repos)} changer={(v) => changer({ ia: { repos: Number(v) } })} options={[['30', '30 secondes'], ['120', '2 minutes'], ['600', '10 minutes']]} />
       </section>

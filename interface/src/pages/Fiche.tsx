@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, LayoutList, RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, FolderOpen, Layers, LayoutList, RotateCcw, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, envoyer, useLecture } from '../api'
 import { Bouton, Choix, ChoixCategorie, Page, Pastille, titreDoc, Vide } from '../composants'
@@ -144,6 +144,7 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
     <div className="fiche">
       <Apercu doc={d} passage={passage} vise={vise} viser={setVise} remplir={(t) => vise && changer(vise, ARGENT.includes(vise) ? (/[\d\s.,]+/.exec(t.replace(/^\D+/, ''))?.[0].trim() ?? t) : t)} />
       <div className="fiche-cote">
+        <Resume doc={d} />
         <form className="fiche-champs carte" onSubmit={ranger} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setVise(null)}>
           <div className="fiche-etat">
             <Pastille statut={d.statut} />
@@ -246,6 +247,23 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
         </section>
       </div>
     </div>
+  )
+}
+
+/** Ce que dit le document, en deux ou trois phrases. Rien à montrer sans IA locale. */
+function Resume({ doc }: { doc: DocComplet }) {
+  const { etat, tenter } = useTiroir()
+  const possible = etat.ia.etat !== 'deconnectee' && etat.ia.etat !== 'absente' && ['classe', 'verifier'].includes(doc.statut)
+  if (!doc.resume && !possible) return null
+  return (
+    <section className="fiche-resume carte">
+      <h2>Résumé</h2>
+      {doc.resume ? <p>{doc.resume}</p> : <p className="discret">{doc.resume === '' ? 'L’IA locale n’a rien trouvé de sûr à en dire.' : 'Pas encore écrit.'}</p>}
+      <div className="rangee">
+        <small>{doc.resume_demande ? 'L’IA locale l’écrit…' : doc.resume ? 'Écrit par l’IA locale. À vérifier dans le document.' : ''}</small>
+        {possible && !doc.resume_demande && <Bouton genre="discret" icone={doc.resume ? RotateCcw : Sparkles} onClick={() => tenter(() => envoyer(`/api/documents/${doc.id}/resumer`))}>{doc.resume == null ? 'Résumer maintenant' : 'Refaire'}</Bouton>}
+      </div>
+    </section>
   )
 }
 

@@ -96,3 +96,37 @@ def test_beaucoup_de_documents_et_plusieurs_conversations():
             page.get_by_role("button", name="Choisir où analyser").click()
             page.get_by_role("button", name="Un autre dossier…").wait_for()
             assert page.erreurs == [] and page.exterieur == []
+
+
+def test_de_la_reponse_a_la_liste_et_resume_sur_la_fiche():
+    with service() as (d, i, p):
+        preparer(d, i)
+        remplir(d, 60)
+        from tiroir.base import Base
+
+        base = Base(d / "donnees" / "tiroir.db")
+        base.changer(8, resume="Nettoyage des bureaux et papier A4.")
+        base.fermer()
+        with fenetre(i) as page:
+            page.get_by_role("link", name="Assistant", exact=True).click()
+            page.get_by_label("Votre question").fill("Combien de courriers ai-je ?")
+            page.keyboard.press("Enter")
+            page.locator(".message.assistant strong", has_text="20").first.wait_for()
+            page.get_by_role("button", name="Voir les 20 documents").click()
+
+            # la liste montre exactement les documents comptés, puis tous
+            page.get_by_text("Les documents de la réponse à « Combien de courriers ai-je ? »").wait_for()
+            page.get_by_text("20 documents", exact=False).first.wait_for()
+            assert page.locator(".table-ligne").count() == 20
+            page.get_by_role("button", name="Tout afficher").click()
+            page.get_by_text("60 documents", exact=False).first.wait_for()
+
+            # sans IA connectée, un résumé déjà écrit reste lisible, mais ne se refait pas
+            page.evaluate("location.hash = '/document/8'")
+            page.get_by_role("heading", name="Résumé").wait_for()
+            page.get_by_text("Nettoyage des bureaux et papier A4.").wait_for()
+            assert page.get_by_role("button", name="Refaire").count() == 0
+            page.evaluate("location.hash = '/document/9'")
+            page.get_by_text("scan_0008.pdf").first.wait_for()
+            assert page.get_by_role("heading", name="Résumé").count() == 0
+            assert not page.erreurs

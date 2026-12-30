@@ -3,7 +3,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { useAnalyse, type Source } from './Analyse'
 import { api, envoyer, Erreur, parametres } from './api'
 import { retenirCategories } from './format'
-import type { Etat } from './types'
+import type { Etat, Voir } from './types'
 
 interface Action { nom: string; faire: () => unknown }
 interface Avis { id: number; texte: string; genre: 'bien' | 'erreur'; action?: Action }
@@ -92,5 +92,11 @@ export function useRoute(): [string[], (vers: string) => void] {
 }
 export const aller = (vers: string) => {
   location.hash = vers
+}
+/** Ouvre la liste des documents dont parle une réponse de l'assistant. Voir « Regard » dans la page Documents. */
+export const voirTous = ({ filtres }: Voir, question: string) => {
+  const { type, emetteur, tri, ...reste } = filtres
+  aller('/documents')
+  history.replaceState({ depuis: { vue: type || 'tout', emetteur: emetteur || '', tri: tri || 'recent', selon: { question, filtres: reste } } }, '')
 }
 export const ouvrirFichier = (id: number) => envoyer(`/api/documents/${id}/ouvrir`)

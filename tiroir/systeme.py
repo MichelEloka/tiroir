@@ -105,6 +105,26 @@ def memoire_service() -> int:
     return psutil.Process().memory_info().rss
 
 
+def inactivite() -> float:
+    """Secondes depuis le dernier geste au clavier ou à la souris."""
+    if not WINDOWS:
+        return 0
+    import ctypes
+
+    class Geste(ctypes.Structure):
+        _fields_ = [("taille", ctypes.c_uint32), ("quand", ctypes.c_uint32)]
+
+    g = Geste(ctypes.sizeof(Geste))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(g)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - g.quand) & 0xFFFFFFFF) / 1000
+
+
+def sur_secteur() -> bool:
+    b = psutil.sensors_battery()
+    return b is None or bool(b.power_plugged)
+
+
 def ouvrir(chemin: Path) -> None:
     if WINDOWS:
         os.startfile(chemin)

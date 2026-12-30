@@ -1,15 +1,16 @@
-import { ArrowUp, Calculator, History, Paperclip, Plus, Search, Sparkles, Square, StickyNote, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Calculator, History, Paperclip, Plus, Search, Sparkles, Square, StickyNote, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { converser, lire, useLecture } from '../api'
 import { useDepot } from '../App'
 import { Bouton, CarteSouvenir, DessinTiroir, Page, Pastille, Source } from '../composants'
-import { aller, useTiroir } from '../contexte'
+import { aller, useTiroir, voirTous } from '../contexte'
 import { FORMATS, maintenantIso, moment, periode, pluriel } from '../format'
 import type { Conversation, Doc, Message } from '../types'
 
 const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quand ai-je reçu le dernier courrier ?']
 const METHODES = {
   calcul: [Calculator, 'Calculé par Tiroir, sans IA'],
+  compte: [Calculator, 'Chiffres calculés par Tiroir, commentaire de l’IA locale'],
   recherche: [Search, 'Trouvé par Tiroir, sans IA'],
   ia: [Sparkles, 'Rédigé par l’IA locale. Vérifiez dans le document.'],
   note: [StickyNote, 'Gardé sur cet ordinateur. Supprimez la conversation pour l’oublier.'],
@@ -178,13 +179,14 @@ function Echange({ o, visible, changer, fermer }: { o: Onglet; visible: boolean;
         }
         if (e.attente) setEtape('Je lis le document…')
         if (e.sources) {
-          suite((m) => ({ ...m, documents: e.sources!, extraits: e.extraits, souvenirs: e.souvenirs, methode: e.methode }))
-          setEtape(e.methode === 'ia' ? 'L’IA locale se réveille…' : 'Je réponds…')
-        }
+          suite((m) => ({ ...m, documents: e.sources!, extraits: e.extraits, souvenirs: e.souvenirs, methode: e.methode, voir: e.voir }))
+          setEtape(e.methode === 'ia' ? 'L’IA locale lit vos documents…' : 'Je réponds…')
+        } else if (e.methode) suite((m) => ({ ...m, methode: e.methode }))
         if (e.texte) {
           suite((m) => ({ ...m, contenu: m.contenu + e.texte }))
           setEtape('J’écris…')
         }
+        if (e.etape === 'commentaire') setEtape('L’IA locale regarde ces documents de plus près…')
       }, c.signal)
     } catch (e) {
       if (!c.signal.aborted) suite((m) => ({ ...m, contenu: m.contenu || (e as Error).message }))
@@ -212,7 +214,7 @@ function Echange({ o, visible, changer, fermer }: { o: Onglet; visible: boolean;
         )}
         {etat.passages.attente > 0 && etat.passages.sens && <p className="discret apprend">Tiroir apprend encore {pluriel(etat.passages.attente, 'passage')} de vos documents. Vous pouvez déjà poser vos questions.</p>}
         {messages?.[0] && periode(messages[0].quand) !== 'Aujourd’hui' && <p className="discret">Conversation commencée le {moment(messages[0].quand)}</p>}
-        {messages?.map((m, i) => <Bulle key={m.id} m={m} etape={i === messages.length - 1 ? etape : ''} />)}
+        {messages?.map((m, i) => <Bulle key={m.id} m={m} question={messages[i - 1]?.contenu ?? ''} etape={i === messages.length - 1 ? etape : ''} />)}
         <div ref={fin} className="fin-du-fil" />
       </div>
       <form className={`saisie ${survol ? 'survol' : ''}`} onSubmit={envoyer}>
@@ -234,7 +236,7 @@ function Echange({ o, visible, changer, fermer }: { o: Onglet; visible: boolean;
   )
 }
 
-function Bulle({ m, etape }: { m: Message; etape: string }) {
+function Bulle({ m, question, etape }: { m: Message; question: string; etape: string }) {
   const [Icone, note] = m.methode ? METHODES[m.methode] : [null, '']
   return (
     <article className={`message ${m.role}`}>
@@ -243,7 +245,8 @@ function Bulle({ m, etape }: { m: Message; etape: string }) {
       {m.role === 'user' && <small>{moment(m.quand)}</small>}
       {etape && <p className="etape-reponse"><i /><i /><i />{etape}</p>}
       {m.role === 'assistant' && m.documents.length > 0 && m.methode === 'ia' && <small className="consultes">Documents consultés</small>}
-      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <Source key={d.id} doc={d} extrait={m.extraits?.[d.id]} />)}</div>}
+      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <Source key={d.id} doc={d} extrait={m.extraits?.[d.id]} deja={m.contenu} />)}</div>}
+      {m.voir && !etape && <Bouton icone={ArrowRight} onClick={() => voirTous(m.voir!, question)}>Voir les {m.voir.total.toLocaleString('fr-FR')} documents</Bouton>}
       {!!m.souvenirs?.length && m.methode !== 'souvenir' && <small className="consultes">Déjà évoqué</small>}
       {!!m.souvenirs?.length && <div className="liste">{m.souvenirs.map((s) => <CarteSouvenir key={s.id} s={s} />)}</div>}
       {m.role === 'assistant' && !etape && Icone && m.contenu && <small className="note-methode"><Icone size={13} aria-hidden />{note}</small>}

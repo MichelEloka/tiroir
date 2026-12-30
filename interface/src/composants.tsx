@@ -115,16 +115,18 @@ export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; n
 }
 
 /** Source d'une réponse : le document, son fichier, sa date et son heure d'arrivée, et le passage trouvé. */
-export function Source({ doc, extrait }: { doc: Doc; extrait?: Extrait }) {
+export function Source({ doc, extrait, deja = '' }: { doc: Doc; extrait?: Extrait; /** Texte affiché au-dessus : inutile d'y répéter le résumé. */ deja?: string }) {
   const fichier = doc.sortie ? nomFichier(doc.sortie) : doc.origine
+  const resume = extrait?.texte ?? doc.resume
   return (
     <button type="button" className="source" title={doc.sortie ?? doc.origine} onClick={() => aller(`/document/${doc.id}${extrait?.segments.length ? `/${extrait.segments.join('-')}` : ''}`)}>
       <IconeType type={doc.type} />
       <span className="ligne-doc-texte">
         <strong>{titreDoc(doc)}</strong>
         <small>{detailDoc(doc)}{doc.date_document && `, ${dateCourte(doc.date_document)}`}</small>
-        <small className="source-fichier">{fichier}{extrait && `, page ${extrait.page + 1}`} · reçu le {moment(doc.recu)}{fichier !== doc.origine && `, sous le nom ${doc.origine}`}</small>
-        {extrait && <q>{extrait.texte.replaceAll('  |  ', ' · ').replaceAll('\n', ' ')}</q>}
+        <small className="source-fichier">{fichier}{extrait && !extrait.resume && `, page ${extrait.page + 1}`} · reçu le {moment(doc.recu)}{fichier !== doc.origine && `, sous le nom ${doc.origine}`}</small>
+        {extrait && !extrait.resume ? <q>{extrait.texte.replaceAll('  |  ', ' · ').replaceAll('\n', ' ')}</q>
+          : resume && !deja.includes(resume) && <small className="source-resume"><b>Résumé</b> {resume}</small>}
       </span>
       {doc.total_ttc != null && <span className="montant">{euros(doc.total_ttc)}</span>}
     </button>

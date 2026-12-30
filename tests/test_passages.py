@@ -99,7 +99,7 @@ def lettres(t):
 
 @avec_modele
 def test_recherche_par_le_sens(lettres):
-    assert lettres.passages.etat() == {"passages": lettres.passages.etat()["passages"], "attente": 0, "souvenirs": 0, "sens": True}
+    assert lettres.passages.etat() == {"passages": lettres.passages.etat()["passages"], "attente": 0, "souvenirs": 0, "sens": True, "resumes": 0, "a_resumer": lettres.passages.etat()["a_resumer"]}
     for question, attendu in [*ORDINAIRES, ("Est-ce que mes lunettes sont prises en charge ?", "mutuelle"), ("Quel salarié doit voir un docteur ?", "medecine")]:
         assert lettres.noms[lettres.passages.chercher(question)[0]["document"]] == attendu, question
     un = next(iter(lettres.noms))

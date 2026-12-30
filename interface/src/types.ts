@@ -34,10 +34,12 @@ export interface Doc extends Champs {
   recu: string
   traite: string | null
   date_fichier: string | null
+  /** Écrit par l'IA locale. « null » : pas encore fait ; vide : rien de sûr à en dire. */
+  resume: string | null
 }
 
 /** Passage retrouvé dans un document, avec sa place exacte dans la page. */
-export interface Extrait { page: number; texte: string; segments: number[] }
+export interface Extrait { page: number; texte: string; segments: number[]; resume?: boolean }
 
 export interface Segment { p: number; x: number; y: number; w: number; h: number; t: string }
 
@@ -53,6 +55,7 @@ export interface DocComplet extends Doc {
   /** E-mail qui a apporté ce document. */
   mail: { nom: string; adresse: string; objet: string; date: string | null } | null
   regle_nom: string | null
+  resume_demande: boolean
 }
 
 export interface Modele {
@@ -90,7 +93,7 @@ export interface Reglages {
   frequence: Frequence
   modele: Modele
   mes_noms: string[]
-  ia: { connectee: boolean; auto: boolean; moteur: string; modele: string; usage: 'econome' | 'toujours'; repos: number; carte_graphique: boolean }
+  ia: { connectee: boolean; auto: boolean; moteur: string; modele: string; usage: 'econome' | 'toujours'; repos: number; carte_graphique: boolean; resumes: boolean; reponses: 'developpees' | 'courtes' }
   coeurs: number
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
@@ -117,7 +120,7 @@ export interface Etat {
     phase: '' | 'telechargement' | 'prete' | 'installation'; fait: number; erreur: string; verifiee: string | null; proposer: boolean
   }
   nouveautes: VersionTiroir[]
-  passages: { passages: number; attente: number; souvenirs: number; sens: boolean }
+  passages: { passages: number; attente: number; souvenirs: number; sens: boolean; resumes: number; a_resumer: number }
   prochain: string | null
   message: string
   memoire: { totale: number; libre: number; service: number; lecture: number; ia: number }
@@ -173,8 +176,11 @@ export interface Message {
   methode?: Methode
   extraits?: Record<number, Extrait>
   souvenirs?: Souvenir[]
+  voir?: Voir | null
 }
-export type Methode = 'calcul' | 'recherche' | 'ia' | 'note' | 'souvenir'
+/** Tous les documents dont parle une réponse, quand elle n'en montre que quelques-uns. */
+export interface Voir { total: number; filtres: Record<string, string | number | boolean> }
+export type Methode = 'calcul' | 'compte' | 'recherche' | 'ia' | 'note' | 'souvenir'
 
 /** Échange passé, ou note de l'utilisateur (« Retiens que… »). */
 export interface Souvenir { id: number; conversation: number; quand: string; genre: Methode; question: string; reponse: string }

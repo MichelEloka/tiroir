@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, assistant, catalogue, messagerie, nommage, regles, regles_nom, systeme, tableau, tableur
+from . import __version__, assistant, catalogue, messagerie, nommage, regles, regles_nom, resumes, systeme, tableau, tableur
 from .base import maintenant
 from .telechargement import Refuse
 from .traitement import Tiroir
@@ -110,7 +110,11 @@ class Actions:
 
     @staticmethod
     def _filtres(q: dict) -> dict:
-        return {c: q[c] for c in ("q", "type", "statut", "suivi", "emetteur", "du", "au", "tri", "retard") if q.get(c)}
+        f = {c: q[c] for c in ("q", "type", "statut", "suivi", "emetteur", "source", "du", "au", "tri", "retard") if q.get(c)}
+        for c in ("recu", "fichier"):  # la liste ouverte depuis une réponse de l'assistant
+            if q.get(f"{c}_du") and q.get(f"{c}_au"):
+                f |= {f"{c}_du": q[f"{c}_du"], f"{c}_au": q[f"{c}_au"]}
+        return f
 
     def documents(self, req) -> dict:
         f = self._filtres(req.q)
@@ -142,8 +146,20 @@ class Actions:
         d["conversations"] = self.t.passages.conversations.lister(document=d["id"], limite=6)
         d["mail"] = self.t.base.un("SELECT nom, adresse, objet, date FROM courriels WHERE id=?", d["courriel"])
         d["regle_nom"] = next((x["nom"] for x in self.t.base.reglages()["regles"] if x["id"] == d["regle"]), None)
+        d["resume_demande"] = d["id"] in self.t.resumes_voulus
         d.pop("empreinte")
         return d
+
+    def resumer(self, req, ident) -> dict:
+        d = self._doc(ident)
+        if d["statut"] not in ("classe", "verifier"):
+            raise Refus(409, "Ce document n'est pas encore lu.")
+        if len(d["texte"].strip()) < resumes.MINI:
+            raise Refus(409, "Ce document contient trop peu de texte pour être résumé.")
+        if not self.t.ia.disponible():
+            raise Refus(409, "Le résumé est écrit par l'IA locale. Connectez-la dans les réglages.")
+        self.t.resumer(d["id"])
+        return {}
 
     def _champs(self, corps: dict) -> dict:
         res = {}
@@ -411,7 +427,10 @@ class Actions:
             raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
         nouveau = {**r, **corps}
         if "ia" in corps:
-            nouveau["ia"] = {**r["ia"], **{c: v for c, v in corps["ia"].items() if c in ("usage", "repos", "carte_graphique")}}
+            nouveau["ia"] = {**r["ia"], **{c: v for c, v in corps["ia"].items() if c in ("usage", "repos", "carte_graphique", "resumes", "reponses")}}
+            if nouveau["ia"]["reponses"] not in ("developpees", "courtes"):
+                raise Refus(400, "Réglage inconnu.")
+            nouveau["ia"]["resumes"] = nouveau["ia"]["resumes"] is True
             nouveau["ia"]["repos"] = max(15, min(int(nouveau["ia"]["repos"]), 1800))
         if "maj" in corps:
             nouveau["maj"] = {**r["maj"], "auto": corps["maj"].get("auto") is True}
@@ -575,6 +594,7 @@ class Actions:
             idents = extra.get("sources") or extra.get("joints") or []
             docs = self.t.base.lire(f"SELECT {tableau.LEGERES} FROM documents WHERE id IN ({','.join('?' * len(idents))})", *idents)
             m["documents"], m["methode"] = sorted(docs, key=lambda d: idents.index(d["id"])), extra.get("methode")
+            m["voir"] = extra.get("voir")
             m["extraits"], m["souvenirs"] = extra.get("extraits", {}), self.t.passages.conversations.lire(extra.get("souvenirs", []))
         return res
 
@@ -643,7 +663,7 @@ ROUTES = [
     ("POST", r"/api/documents/(\d+)/valider", "valider"), ("POST", r"/api/documents/(\d+)/suivi", "suivi"),
     ("POST", r"/api/documents/(\d+)/annuler", "annuler"), ("POST", r"/api/documents/(\d+)/ignorer", "ignorer"),
     ("POST", r"/api/documents/(\d+)/relancer", "relancer"), ("POST", r"/api/documents/(\d+)/ouvrir", "ouvrir"),
-    ("POST", r"/api/documents/(\d+)/montrer", "montrer"), ("GET", r"/api/documents/(\d+)/fichier", "fichier"),
+    ("POST", r"/api/documents/(\d+)/montrer", "montrer"), ("POST", r"/api/documents/(\d+)/resumer", "resumer"), ("GET", r"/api/documents/(\d+)/fichier", "fichier"),
     ("GET", r"/api/documents/(\d+)/apercu/(\d+)", "apercu"), ("GET", r"/api/export\.xlsx", "exporter"),
     ("POST", r"/api/documents/deplacer", "deplacer"), ("POST", r"/api/documents/oublier", "oublier"),
     ("POST", r"/api/categories", "creer_categorie"), ("POST", r"/api/categories/([\w-]+)", "changer_categorie"), ("DELETE", r"/api/categories/([\w-]+)", "changer_categorie"),

@@ -29,6 +29,10 @@ class IaIndisponible(Exception):
     """Message affichable tel quel."""
 
 
+class IaCedee(IaIndisponible):
+    """Un travail de fond s'est arrêté pour laisser répondre à l'utilisateur."""
+
+
 def _appel(port: int, methode: str, chemin: str, corps: dict | None = None, delai: float = 5, cle: str = ""):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=delai)
     entetes = {"Content-Type": "application/json", **({"Authorization": f"Bearer {cle}"} if cle else {})}
@@ -71,6 +75,7 @@ class Ia:
         self.minuteur: threading.Timer | None = None
         self.dernier_usage = 0.0
         self.vitesse = 0.0
+        self.pressees, self.derniere_demande = 0, 0.0  # questions en attente, heure de la dernière
 
     # ---- inventaire
 
@@ -242,8 +247,25 @@ class Ia:
 
     # ---- questions
 
-    def flux(self, messages: list[dict], schema: dict | None = None, maxi: int = 400) -> Iterator[str]:
-        """Réponse au fil de l'eau. Une seule demande à la fois."""
+    def flux(self, messages: list[dict], schema: dict | None = None, maxi: int = 400, patient: bool = False) -> Iterator[str]:
+        """Réponse au fil de l'eau. Une seule demande à la fois. `patient` : travail de fond, qui cède la place à une question."""
+        if patient:
+            for bout in self._flux(messages, schema, maxi):
+                if self.pressees:
+                    raise IaCedee("L'IA répond d'abord à une question.")
+                yield bout
+            return
+        self.pressees += 1
+        attend = True
+        try:
+            for bout in self._flux(messages, schema, maxi):
+                if attend:
+                    self.pressees, attend = self.pressees - 1, False
+                yield bout
+        finally:
+            self.pressees -= attend
+
+    def _flux(self, messages: list[dict], schema: dict | None, maxi: int) -> Iterator[str]:
         with self.verrou:
             c = self.config()
             try:

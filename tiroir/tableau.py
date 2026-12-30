@@ -61,7 +61,7 @@ def conditions(f: dict) -> tuple[str, list]:
 
 TRIS = {
     "recent": "recu DESC, id DESC", "date": "date_document IS NULL, date_document DESC, id DESC", "ancien": "date_document IS NULL, date_document, id",
-    "montant": "total_ttc IS NULL, total_ttc DESC", "emetteur": "emetteur IS NULL, emetteur COLLATE NOCASE, date_document DESC",
+    "montant": "total_ttc IS NULL, total_ttc DESC", "petit": "total_ttc IS NULL, total_ttc", "echeance": "date_echeance IS NULL, date_echeance, id", "emetteur": "emetteur IS NULL, emetteur COLLATE NOCASE, date_document DESC",
 }
 
 

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from itertools import islice
 from pathlib import Path
 
-from . import catalogue, courriels, facturx, ia as mod_ia, nommage, regles, regles_nom, systeme, textes
+from . import catalogue, courriels, facturx, ia as mod_ia, nommage, recit, regles, regles_nom, resumes, systeme, textes
 from .base import Base, maintenant
 from .categories import CHIFFREES, PAR_FORMAT
 from .lecture import Lecteur
@@ -26,6 +26,9 @@ IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 EXTENSIONS = {".pdf", *IMAGES, *textes.FORMATS}  # e-mails compris
 CHAMPS_BASE = regles.CHAMPS
 REPOS_LECTEUR = 20  # secondes avant d'arrêter le processus de lecture inactif
+LOT_RESUMES = 8  # d'affilée, avant d'apprendre leur sens : le lecteur et l'IA ne sont jamais en mémoire ensemble
+RESUMES_FRAIS = 20  # au-delà, les résumés attendent que l'ordinateur ne serve plus
+PC_LIBRE, APRES_QUESTION = 180, 45  # secondes sans clavier ni souris ; secondes laissées à l'utilisateur après une réponse
 
 
 def empreinte(chemin: Path) -> str:
@@ -64,6 +67,8 @@ class Tiroir:
         self.prochain: datetime | None = None
         self.message_dossier = ""
         self.apprentissage = False
+        self.resumes_voulus: list[int] = []  # demandés depuis une fiche : faits tout de suite
+        self.pause_resumes = 0.0
 
     # ---- vie du service
 
@@ -326,7 +331,56 @@ class Tiroir:
             self.lecteur.arreter()  # l'OCR et l'IA ne sont jamais en mémoire en même temps
             self._completer(d["id"])
             return True
-        return False
+        return self._des_resumes()
+
+    # ---- résumés : le travail le moins pressé
+
+    def _a_resumer(self) -> int | None:
+        """Le prochain document à résumer, s'il est temps. Les derniers arrivés d'abord ; les anciens, quand l'ordinateur ne sert pas."""
+        if self.resumes_voulus:
+            return self.resumes_voulus[0]
+        if time.time() - self.ia.derniere_demande < APRES_QUESTION:
+            return None
+        d = self.base.un("SELECT id, recu FROM documents WHERE resume IS NULL AND statut IN ('classe','verifier') ORDER BY recu DESC, id DESC LIMIT 1")
+        if not d:
+            return None
+        depuis = (datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds")
+        frais = self.base.un("SELECT COUNT(*) n FROM documents WHERE resume IS NULL AND statut IN ('classe','verifier') AND recu>=?", depuis)["n"]
+        return d["id"] if 0 < frais <= RESUMES_FRAIS or systeme.inactivite() >= PC_LIBRE and systeme.sur_secteur() else None
+
+    def _des_resumes(self) -> bool:
+        """Quelques résumés d'affilée. S'interrompt dès qu'un document arrive ou qu'une question est posée."""
+        if not self.ia.disponible() or not self.resumes_voulus and (not self.base.reglages()["ia"]["resumes"] or time.time() < self.pause_resumes):
+            return False
+        faits = 0
+        while faits < LOT_RESUMES and not self.reveil.is_set() and not self.fin.is_set() and (ident := self._a_resumer()):
+            d = self.base.document(ident)
+            resume = ""
+            if d and len(d["texte"].strip()) >= resumes.MINI:
+                self.lecteur.arreter()
+                try:
+                    connu = recit.decrire(self.base, d) + "".join(f". {n} : c'est la personne qui l'a reçu" for n in self.base.reglages()["mes_noms"][:1])
+                    resume = resumes.ecrire(self.ia, d["texte"], connu, d["total_ttc"] is not None)
+                except mod_ia.IaCedee:
+                    return True
+                except mod_ia.IaIndisponible:  # plus assez de mémoire, modèle retiré : on réessaiera plus tard
+                    self.resumes_voulus, self.pause_resumes = [], time.time() + 900
+                    self.prevenir()
+                    return faits > 0
+            if d and self.base.un("SELECT 1 FROM documents WHERE id=? AND texte=?", ident, d["texte"]):  # ni supprimé ni relu entre-temps
+                self.passages.resumer(ident, resume)
+            if ident in self.resumes_voulus:
+                self.resumes_voulus.remove(ident)
+            faits += 1
+            self.prevenir()
+        return faits > 0
+
+    def resumer(self, ident: int) -> None:
+        """Demandé par l'utilisateur : avant tous les autres, même s'il y en a déjà un."""
+        if ident not in self.resumes_voulus:
+            self.resumes_voulus.append(ident)
+        self.pause_resumes = 0.0
+        self.reveil.set()
 
     def _un_lot_de_passages(self) -> bool:
         """Quand plus aucun document n'attend d'être lu : l'assistant apprend les textes."""
@@ -371,7 +425,7 @@ class Tiroir:
         champs = champs or self._extraire(segments)
         self.base.changer(
             ident, segments=json.dumps(segments, ensure_ascii=False), texte=regles.en_texte(segments), methode=methode,
-            pages=rep["pages"], apercus=rep["apercus"], duree_ms=rep["ms"], avec_ia=0,
+            pages=rep["pages"], apercus=rep["apercus"], duree_ms=rep["ms"], avec_ia=0, resume=None,
         )
         self.passages.ranger(ident)
         self._conclure(ident, champs, ia_possible=methode != "facturx")

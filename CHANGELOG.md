@@ -2,6 +2,18 @@
 
 Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
+## 0.6.0 — 30 décembre 2026
+
+- L'assistant répond vraiment : il compte vos documents, dit de qui ils viennent, ce qu'il reste à payer ou à faire, puis parle de ce qu'ils contiennent. Les chiffres sont toujours calculés par Tiroir, jamais par l'IA.
+- Il suit la conversation : « et en décembre ? », « lesquelles sont en retard ? », « résume la deuxième ». Un bouton ouvre la liste de tous les documents dont il parle.
+- Il comprend de nouvelles demandes : « mes dépenses par mois », « ma facture la plus élevée », « quels courriers parlent de travaux ? », « fais-moi le point ».
+- Si l'IA cite un montant ou une date qui n'est pas dans les documents consultés, Tiroir le signale sous la réponse.
+- Avec l'IA locale, chaque document reçoit un résumé de deux ou trois phrases, affiché sur sa fiche. L'assistant et la recherche s'en servent. Les nouveaux documents sont résumés à leur arrivée, les anciens quand vous n'utilisez pas l'ordinateur. Vous pouvez l'arrêter dans Réglages > IA locale.
+- Plusieurs conversations peuvent rester ouvertes, une par onglet.
+- Nouveau bouton « Analyser maintenant », toujours visible : votre dossier, votre messagerie ou n'importe quel autre dossier.
+- Quand les documents sont nombreux : pages, liste serrée, dossiers par expéditeur ou par mois, et recherche rapide avec Ctrl + K.
+- L'interface est plus lisible, et passe du clair au sombre avec le bouton en bas à gauche.
+
 ## 0.5.0 — 30 décembre 2026
 
 - Tiroir lit et range aussi les fichiers Word, Excel, PowerPoint, LibreOffice, texte et les e-mails Outlook (.msg), sans que ces logiciels soient installés.
