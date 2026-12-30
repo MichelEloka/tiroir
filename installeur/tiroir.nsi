@@ -327,6 +327,10 @@ Section "Tiroir"
     Call Restaurer
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Tiroir est encore utilisé. Fermez-le, puis réessayez." /SD IDCANCEL IDRETRY deCote
     SetErrorLevel 4
+    ${If} $Maj == 1 ; l'ancienne version se rouvre et explique ce qui s'est passé
+      Exec '"$INSTDIR\Tiroir.exe"'
+      Quit
+    ${EndIf}
     Abort "Installation annulée. Rien n'a été changé."
   ${EndIf}
 
@@ -381,11 +385,10 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
-Function .onInstFailed
+Function .onInstFailed ; appelée quand l'utilisateur ferme la fenêtre après un échec
   Call Restaurer
-  ${If} $Maj == 1 ; l'ancienne version se rouvre et explique ce qui s'est passé
+  ${If} $Maj == 1
     Exec '"$INSTDIR\Tiroir.exe"'
-    Quit
   ${EndIf}
 FunctionEnd
 

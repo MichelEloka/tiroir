@@ -62,9 +62,13 @@ def lancer_service(exe):
 
 
 @pytest.fixture(autouse=True)
-def propre(tmp_path):
+def propre(tmp_path, request):
     assert registre(FICHE, "DisplayVersion") is None and not DONNEES.exists() and registre(DEMARRAGE, "TiroirEssai") is None, "un essai précédent a laissé des traces"
     yield
+    if IMAGES:
+        from PIL import ImageGrab
+
+        ImageGrab.grab().save(Path(IMAGES) / f"maj-ecran-{request.node.name[:24]}.png")
     for p in psutil.process_iter(["exe"]):
         if p.info["exe"] and Path(p.info["exe"]).is_relative_to(tmp_path):
             p.kill()
@@ -254,7 +258,4 @@ def test_tiroir_se_met_a_jour_depuis_ses_versions_publiees(tmp_path):
         assert api(i, "POST", "/api/maj/verifier", {})["maj"]["version"] is None
         assert api(i, "POST", "/api/maj/lues", {})["nouveautes"] == []
         if IMAGES:
-            from PIL import ImageGrab
-
-            time.sleep(4)
-            ImageGrab.grab().save(images / "maj-terminee.png")
+            time.sleep(4)  # le temps que la fenêtre s'affiche, pour la photo
