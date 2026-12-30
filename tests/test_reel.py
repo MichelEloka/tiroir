@@ -51,6 +51,8 @@ def test_processus_et_arret_brutal():
         assert {x["methode"] for x in docs} == {"ocr", "facturx"}
         assert api(i, "GET", "/api/etat")["memoire"]["service"] < 90e6
         reel = psutil.Process(i["pid"])
+        # le processus de l'OCR s'arrête après le scan, puis un autre, plus léger, apprend les textes
+        attendre(lambda: (x := api(i, "GET", "/api/etat")["passages"])["passages"] >= 2 and not x["attente"])
         enfants = reel.children(recursive=True)
         assert enfants, "la lecture devrait encore être en mémoire"
         reel.kill()

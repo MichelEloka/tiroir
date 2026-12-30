@@ -128,6 +128,7 @@ function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promi
           : etat.passages.attente > 0 && etat.passages.sens ? `${pluriel(etat.passages.passages, 'passage')} de vos documents, dont ${etat.passages.attente.toLocaleString('fr-FR')} en cours d’apprentissage.`
             : `${pluriel(etat.passages.passages, 'passage appris', 'passages appris')} dans vos documents.`}</p>
         <p className="discret">{etat.passages.sens ? 'Tout le texte lu est gardé sur cet ordinateur et se retrouve par ses mots ou par son sens, même sans modèle d’IA.' : 'La recherche se fait seulement par mots : les fichiers de la recherche par le sens sont absents. Réinstallez Tiroir pour les retrouver.'}</p>
+        {etat.passages.souvenirs > 0 && <p className="discret">{pluriel(etat.passages.souvenirs, 'échange gardé', 'échanges gardés')} avec leur date. <a href="#/assistant/historique">Voir les conversations</a></p>}
       </section>
       <section>
         <h2>Quand l’utiliser ?</h2>

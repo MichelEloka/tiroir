@@ -1,8 +1,8 @@
-import { FileText, Mail, PenLine, Receipt, Undo2, type LucideIcon } from 'lucide-react'
+import { FileText, Mail, MessageCircle, PenLine, Receipt, StickyNote, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { aller } from './contexte'
 import { dateCourte, euros, moment, nomFichier, STATUTS, TYPES } from './format'
-import type { Doc, Extrait, Statut, TypeDoc } from './types'
+import type { Conversation, Doc, Extrait, Souvenir, Statut, TypeDoc } from './types'
 
 export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
   ButtonHTMLAttributes<HTMLButtonElement> & { genre?: 'principal' | 'simple' | 'discret' | 'danger'; icone?: LucideIcon }) {
@@ -36,6 +36,26 @@ const ICONES: Record<TypeDoc, LucideIcon> = { facture: Receipt, avoir: Undo2, de
 export function IconeType({ type, taille = 18 }: { type: TypeDoc | null; taille?: number }) {
   const I = ICONES[type ?? 'autre']
   return <span className={`icone-type t-${type ?? 'autre'}`}><I size={taille} aria-hidden /></span>
+}
+
+export function IconeSujet({ sujet }: { sujet: Conversation['sujet'] }) {
+  if (sujet && sujet !== 'note') return <IconeType type={sujet} />
+  const I = sujet === 'note' ? StickyNote : MessageCircle
+  return <span className="icone-type t-autre"><I size={18} aria-hidden /></span>
+}
+
+/** Échange passé repris dans une réponse, avec sa date. Un clic ouvre la conversation d'origine. */
+export function CarteSouvenir({ s }: { s: Souvenir }) {
+  return (
+    <button type="button" className="source" onClick={() => aller(`/assistant/${s.conversation}`)}>
+      <IconeSujet sujet={s.genre === 'note' ? 'note' : null} />
+      <span className="ligne-doc-texte">
+        <strong>{s.question}</strong>
+        <small>{s.genre === 'note' ? 'Noté' : 'Demandé'} le {moment(s.quand)}</small>
+        {s.reponse && <q>{s.reponse.replaceAll('**', '').replaceAll('\n', ' ')}</q>}
+      </span>
+    </button>
+  )
 }
 
 export function Pastille({ statut }: { statut: Statut }) {

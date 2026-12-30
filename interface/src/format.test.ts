@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { dateCourte, echeance, joursAvant, lireMontant, passage, pluriel, taille } from './format'
+import { dateCourte, echeance, joursAvant, lireMontant, passage, pluriel, taille, maintenantIso, periode } from './format'
 import { graduations } from './graphiques'
 import { champsVisibles } from './pages/Fiche'
 
@@ -31,4 +31,9 @@ test('tailles, pluriels et champs utiles', () => {
   expect(pluriel(1, 'document')).toBe('1 document')
   expect(pluriel(0, 'document')).toBe('0 document')
   expect(champsVisibles('courrier')).not.toContain('total_ttc')
+})
+
+test('conversations classées par période', () => {
+  expect(['2026-12-30T08:00:00', '2026-12-29T23:59:59', '2026-11-02T10:00:00'].map((d) => periode(d, J))).toEqual(['Aujourd’hui', 'Hier', 'Novembre 2026'])
+  expect(maintenantIso(J)).toBe('2026-12-30T12:00:00')
 })

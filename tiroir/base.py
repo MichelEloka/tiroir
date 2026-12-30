@@ -35,7 +35,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS passages_mots USING fts5(texte, content='', c
 CREATE TABLE IF NOT EXISTS vus(chemin TEXT PRIMARY KEY, taille INTEGER, modifie REAL);
 CREATE TABLE IF NOT EXISTS expediteurs(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, fois INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY, document INTEGER, quand TEXT NOT NULL, action TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, role TEXT NOT NULL, contenu TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}', quand TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, role TEXT NOT NULL, contenu TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}', quand TEXT NOT NULL, conversation INTEGER);
+CREATE INDEX IF NOT EXISTS i_messages ON messages(conversation);
+CREATE TABLE IF NOT EXISTS conversations(id INTEGER PRIMARY KEY, titre TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, sujet TEXT);
+CREATE TABLE IF NOT EXISTS souvenirs(
+  id INTEGER PRIMARY KEY, conversation INTEGER NOT NULL, quand TEXT NOT NULL, genre TEXT NOT NULL, question TEXT NOT NULL, reponse TEXT NOT NULL, utile INTEGER NOT NULL, vecteur BLOB
+);
+CREATE INDEX IF NOT EXISTS i_souvenir_sans_vecteur ON souvenirs(id) WHERE vecteur IS NULL;
+CREATE VIRTUAL TABLE IF NOT EXISTS souvenirs_mots USING fts5(texte, content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE IF NOT EXISTS reglages(cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 """
 
@@ -46,9 +53,15 @@ EVOLUTIONS: list[str] = [
     """UPDATE reglages SET valeur=json_set(valeur, '$.auto', json('false')) WHERE cle='ia' AND json_extract(valeur, '$.modele')<>'';
        UPDATE reglages SET valeur=json_set(valeur, '$.connectee', json('true')) WHERE cle='ia' AND json_extract(valeur, '$.modele')=''""",
     # 0.3.0 : date et heure du fichier (celles du scan). Les passages sont créés par SCHEMA, puis remplis en arrière-plan.
-    # Si le modèle de vecteurs change un jour : UPDATE passages SET vecteur=NULL
+    # Les messages déjà échangés deviennent une conversation par jour.
+    # Si le modèle de vecteurs change un jour : UPDATE passages SET vecteur=NULL ; UPDATE souvenirs SET vecteur=NULL
     """ALTER TABLE documents ADD COLUMN date_fichier TEXT;
-       UPDATE documents SET date_fichier=(SELECT strftime('%Y-%m-%dT%H:%M:%S', modifie, 'unixepoch', 'localtime') FROM vus WHERE vus.chemin=documents.chemin)""",
+       UPDATE documents SET date_fichier=(SELECT strftime('%Y-%m-%dT%H:%M:%S', modifie, 'unixepoch', 'localtime') FROM vus WHERE vus.chemin=documents.chemin);
+       CREATE TABLE conversations(id INTEGER PRIMARY KEY, titre TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, sujet TEXT);
+       ALTER TABLE messages ADD COLUMN conversation INTEGER;
+       INSERT INTO conversations(titre,debut,fin) SELECT substr((SELECT contenu FROM messages q WHERE q.role='user' AND substr(q.quand,1,10)=substr(m.quand,1,10) ORDER BY id LIMIT 1),1,90), MIN(quand), MAX(quand)
+         FROM messages m GROUP BY substr(quand,1,10) HAVING SUM(role='user')>0 ORDER BY 2;
+       UPDATE messages SET conversation=(SELECT id FROM conversations WHERE substr(debut,1,10)=substr(quand,1,10))""",
 ]
 
 

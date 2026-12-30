@@ -135,6 +135,7 @@ class Actions:
         d["segments"], d["sources"], d["doutes"] = (json.loads(d[c]) for c in ("segments", "sources", "doutes"))
         d["journal"] = self.t.base.lire("SELECT quand, action FROM journal WHERE document=? ORDER BY id DESC LIMIT 12", d["id"])
         d["original_present"] = Path(d["chemin"]).exists()
+        d["conversations"] = self.t.passages.conversations.lister(document=d["id"], limite=6)
         r = self.t.base.reglages()
         d["nom_propose"] = nommage.nom_fichier(d, r["modele"], Path(d["origine"]).suffix, d["origine"])
         d["dossier_propose"] = str(nommage.sous_dossier(d, r["modele"]))
@@ -368,23 +369,44 @@ class Actions:
 
     # ---- conversation
 
-    def messages(self, req) -> list:
-        res = self.t.base.lire("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT 60) ORDER BY id")
+    def conversations(self, req) -> list:
+        return self.t.passages.conversations.lister(req.q.get("q", "")[:300])
+
+    def conversation(self, req, ident) -> dict:
+        c = self.t.base.un("SELECT * FROM conversations WHERE id=?", int(ident))
+        if not c:
+            raise Refus(404, "Cette conversation n'existe plus.")
+        return {**c, "messages": self._messages(c["id"])}
+
+    def conversation_du_jour(self, req) -> dict:
+        """Celle d'aujourd'hui, pour la reprendre là où elle en était."""
+        c = self.t.base.un("SELECT * FROM conversations WHERE fin>=? ORDER BY fin DESC, id DESC LIMIT 1", date.today().isoformat())
+        return {**c, "messages": self._messages(c["id"])} if c else {"id": None, "messages": []}
+
+    def oublier_conversation(self, req, ident) -> dict:
+        self.t.passages.conversations.supprimer(int(ident))
+        self.t.prevenir()
+        return {}
+
+    def _messages(self, conversation: int) -> list:
+        res = self.t.base.lire("SELECT * FROM (SELECT * FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 200) ORDER BY id", conversation)
         for m in res:
             extra = json.loads(m.pop("extra"))
             idents = extra.get("sources") or extra.get("joints") or []
             docs = self.t.base.lire(f"SELECT {tableau.LEGERES} FROM documents WHERE id IN ({','.join('?' * len(idents))})", *idents)
             m["documents"], m["methode"] = sorted(docs, key=lambda d: idents.index(d["id"])), extra.get("methode")
-            m["extraits"] = extra.get("extraits", {})
+            m["extraits"], m["souvenirs"] = extra.get("extraits", {}), self.t.passages.conversations.lire(extra.get("souvenirs", []))
         return res
 
-    def effacer_messages(self, req) -> dict:
-        self.t.base.ecrire("DELETE FROM messages")
+    def oublier_tout(self, req) -> dict:
+        self.t.passages.conversations.supprimer()
+        self.t.prevenir()
         return {}
 
     def converser(self, req) -> Flux:
         c = req.json()
         question, joints = str(c.get("question", "")).strip()[:2000], [int(i) for i in c.get("joints", [])][:5]
+        conversation = int(c["conversation"]) if c.get("conversation") else None
         if not question:
             raise Refus(400, "Écrivez une question.")
 
@@ -398,8 +420,10 @@ class Actions:
                     yield json.dumps({"attente": True}) + "\n"
                     with self.t.signal:
                         self.t.signal.wait(1)
-            for e in assistant.repondre(self.t.base, self.t.ia, self.t.passages, question, joints):
+            for e in assistant.repondre(self.t.base, self.t.ia, self.t.passages, question, joints, conversation):
                 yield json.dumps(e, ensure_ascii=False) + "\n"
+            self.t.reveil.set()  # l'échange rejoint la mémoire
+            self.t.prevenir()
 
         return Flux(suite())
 
@@ -430,7 +454,8 @@ ROUTES = [
     ("PUT", r"/api/reglages", "reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
     ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), ("GET", r"/api/demarrage", "demarrage"), ("POST", r"/api/demarrage", "demarrage"),
     ("GET", r"/api/ia/modeles", "modeles"), ("POST", r"/api/ia/connecter", "connecter"), ("POST", r"/api/ia/deconnecter", "deconnecter"),
-    ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/messages", "messages"), ("DELETE", r"/api/messages", "effacer_messages"),
+    ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/conversations", "conversations"), ("DELETE", r"/api/conversations", "oublier_tout"),
+    ("GET", r"/api/conversations/du-jour", "conversation_du_jour"), ("GET", r"/api/conversations/(\d+)", "conversation"), ("DELETE", r"/api/conversations/(\d+)", "oublier_conversation"),
     ("GET", r"/api/entree", "entree"), ("POST", r"/api/converser", "converser"), ("POST", r"/api/quitter", "quitter"), ("POST", r"/api/fenetre-fermee", "fenetre_fermee"),
 ]
 ROUTES = [(m, re.compile(p + r"\Z"), a) for m, p, a in ROUTES]

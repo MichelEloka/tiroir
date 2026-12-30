@@ -23,6 +23,18 @@ export function mois(iso: string, long = false): string {
   return enDate(`${iso.slice(0, 7)}-01`).toLocaleDateString('fr-FR', long ? { month: 'long', year: 'numeric' } : { month: 'short' }).replace('.', '')
 }
 
+/** Titre de groupe dans une liste classée par date : « Aujourd’hui », « Hier », « Décembre 2026 ». */
+export function periode(iso: string, maintenant = new Date()): string {
+  const n = joursAvant(iso.slice(0, 10), maintenant)
+  if (n >= 0) return 'Aujourd’hui'
+  if (n === -1) return 'Hier'
+  const m = mois(iso, true)
+  return m[0]!.toUpperCase() + m.slice(1)
+}
+
+/** Heure de cet ordinateur, au format gardé par le service. */
+export const maintenantIso = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
+
 export function joursAvant(iso: string, maintenant = new Date()): number {
   const j = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate())
   return Math.round((enDate(iso).getTime() - j.getTime()) / 86_400_000)

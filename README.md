@@ -9,7 +9,16 @@ Application Windows qui lit les courriers scannés, devis et factures, leur donn
 1. Télécharger `Tiroir-Installation-….exe` depuis les [versions](../../releases/latest).
 2. Double-cliquer dessus. Ni Internet, ni Python, ni mot de passe administrateur ne sont nécessaires.
 
-Il faut Windows 10 ou 11 en 64 bits. Le fichier n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Dans ce cas, choisir « Informations complémentaires », puis « Exécuter quand même ».
+| | Minimum, sans IA | Avec un petit modèle d'IA (1,3 Go environ) |
+|---|---|---|
+| Windows | 10 ou 11, 64 bits | 10 ou 11, 64 bits |
+| Processeur | 2 cœurs, avec SSE4.2 (Intel depuis 2009 environ, AMD depuis 2011 environ) | 4 cœurs |
+| Mémoire | 4 Go | 8 Go |
+| Disque | 1 Go, plus les copies rangées | 3 Go, plus les copies rangées |
+
+Ni carte graphique ni Internet. Mesure sur un PC récent limité à 2 cœurs : 3,6 s pour un scan, 0,5 s pour un PDF, 650 Mo de mémoire au plus fort, fenêtre comprise. La colonne « avec IA » est calculée, pas encore mesurée.
+
+Le fichier n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Dans ce cas, choisir « Informations complémentaires », puis « Exécuter quand même ».
 
 **Mettre à jour** : ouvrir le nouveau fichier d'installation. Les réglages, l'historique et les documents sont conservés. Si la mise à jour échoue, l'ancienne version est remise en place.
 
@@ -30,6 +39,13 @@ Le moteur (llama.cpp) est livré. Le modèle vient de l'une de ces sources :
 Tout texte lu est découpé en passages, gardés dans la base de l'utilisateur avec leur page et leur place exacte. Une question est comparée aux passages par ses mots et par son sens. Sans modèle d'IA, l'assistant montre les passages trouvés ; avec, il rédige une réponse à partir de ces seuls passages.
 
 Les totaux, les dates de réception et les emplacements sont toujours calculés à partir de la base, jamais par l'IA. Chaque réponse indique le fichier, la page, le jour et l'heure de réception.
+
+Les conversations sont gardées elles aussi, avec leur titre, leur sujet, leur date et leur heure. Elles servent aux réponses suivantes :
+
+- « Retiens que le copieur est au bureau 12 » garde une note, que l'assistant ressort au bon moment ;
+- « De quoi avons-nous parlé hier ? », « Qu'est-ce que je t'avais demandé sur le bail ? » retrouvent les échanges ;
+- l'IA reçoit au plus deux notes ou échanges passés, avec leur date et à part des documents, qui font foi. Les anciens totaux et les réponses vides ne lui sont jamais transmis ;
+- une conversation supprimée est oubliée aussitôt.
 
 La recherche par le sens utilise [bekko-embedding-v1-a8m](https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m) (licence MIT), réduit à l'alphabet latin par `scripts/preparer_vecteurs.py`. Mesure sur 43 documents fictifs, avec `scripts/evaluer_recherche.py` :
 

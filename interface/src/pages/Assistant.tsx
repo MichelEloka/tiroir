@@ -1,34 +1,52 @@
-import { ArrowUp, Calculator, Paperclip, Search, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { ArrowUp, Calculator, History, Paperclip, Plus, Search, Sparkles, Square, StickyNote, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, converser, lire, useLecture } from '../api'
+import { converser, lire, useLecture } from '../api'
 import { useDepot } from '../App'
-import { Bouton, DessinTiroir, Page, Pastille, Source } from '../composants'
-import { useTiroir } from '../contexte'
-import { pluriel } from '../format'
-import type { Doc, Message } from '../types'
+import { Bouton, CarteSouvenir, DessinTiroir, Page, Pastille, Source } from '../composants'
+import { aller, useTiroir } from '../contexte'
+import { maintenantIso, moment, periode, pluriel } from '../format'
+import type { Conversation, Doc, Message } from '../types'
 
 const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quand ai-je reçu le dernier courrier ?']
 const METHODES = {
   calcul: [Calculator, 'Calculé par Tiroir, sans IA'],
   recherche: [Search, 'Trouvé par Tiroir, sans IA'],
   ia: [Sparkles, 'Rédigé par l’IA locale. Vérifiez dans le document.'],
+  note: [StickyNote, 'Gardé sur cet ordinateur. Supprimez la conversation pour l’oublier.'],
+  souvenir: [History, 'Retrouvé dans vos conversations, sans IA'],
 } as const
 
-export function Assistant() {
-  const { etat, importer, avertir, tenter } = useTiroir()
+/** `demande` : numéro d'une conversation, « nouvelle », ou rien pour reprendre celle du jour. */
+export function Assistant({ demande }: { demande?: string }) {
+  const { etat, importer, avertir } = useTiroir()
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [texte, setTexte] = useState('')
   const [joints, setJoints] = useState<number[]>([])
   const [etape, setEtape] = useState('')
   const arret = useRef<AbortController | null>(null)
+  const ouverte = useRef<number | null>(null)
   const fin = useRef<HTMLDivElement>(null)
   const champ = useRef<HTMLTextAreaElement>(null)
   const fichiers = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    lire<Message[]>('/api/messages').then(setMessages, (e) => avertir((e as Error).message, 'erreur'))
-    return () => arret.current?.abort()
-  }, [avertir])
+    if (demande && Number(demande) === ouverte.current) return
+    arret.current?.abort()
+    ouverte.current = null
+    if (demande === 'nouvelle') return setMessages([])
+    let actuel = true
+    lire<Conversation & { messages: Message[] }>(`/api/conversations/${demande ?? 'du-jour'}`).then((c) => {
+      if (!actuel) return
+      ouverte.current = c.id
+      setMessages(c.messages)
+    }, (e) => {
+      if (!actuel) return
+      avertir((e as Error).message, 'erreur')
+      aller('/assistant/nouvelle')
+    })
+    return () => { actuel = false }
+  }, [demande, avertir])
+  useEffect(() => () => arret.current?.abort(), [])
   useEffect(() => {
     fin.current?.scrollIntoView({ block: 'end' })
   }, [messages, etape])
@@ -44,17 +62,21 @@ export function Assistant() {
     if (!question.trim() || etape) return
     const id = Date.now()
     const docs = await Promise.all(joints.map((j) => lire<Doc>(`/api/documents/${j}`).catch(() => null)))
-    setMessages((m) => [...(m ?? []), { id, role: 'user', contenu: question, documents: docs.filter((d) => d !== null) }, { id: id + 1, role: 'assistant', contenu: '', documents: [] }])
+    setMessages((m) => [...(m ?? []), { id, role: 'user', quand: maintenantIso(), contenu: question, documents: docs.filter((d) => d !== null) }, { id: id + 1, role: 'assistant', quand: '', contenu: '', documents: [] }])
     setTexte('')
     setJoints([])
     setEtape('Je cherche…')
     const suite = (f: (m: Message) => Message) => setMessages((l) => l!.map((m) => (m.id === id + 1 ? f(m) : m)))
     const c = (arret.current = new AbortController())
     try {
-      await converser(question, joints, (e) => {
+      await converser(question, joints, ouverte.current, (e) => {
+        if (e.conversation) {
+          ouverte.current = e.conversation
+          location.replace(`#/assistant/${e.conversation}`)
+        }
         if (e.attente) setEtape('Je lis le document…')
         if (e.sources) {
-          suite((m) => ({ ...m, documents: e.sources!, extraits: e.extraits, methode: e.methode }))
+          suite((m) => ({ ...m, documents: e.sources!, extraits: e.extraits, souvenirs: e.souvenirs, methode: e.methode }))
           setEtape(e.methode === 'ia' ? 'L’IA locale se réveille…' : 'Je réponds…')
         }
         if (e.texte) {
@@ -75,18 +97,22 @@ export function Assistant() {
 
   return (
     <Page titre="Assistant" sous={etat.ia.etat === 'deconnectee' || etat.ia.etat === 'absente' ? <>Je retrouve et j’additionne vos documents sans IA. <a href="#/reglages/ia">{etat.ia.etat === 'absente' ? 'Ajouter un modèle d’IA' : 'Connecter l’IA locale'}</a> pour les questions ouvertes.</> : 'Vos questions et vos documents restent sur cet ordinateur.'}
-      actions={!!messages?.length && <Bouton genre="discret" icone={Trash2} onClick={() => tenter(async () => { await api('DELETE', '/api/messages'); setMessages([]) })}>Effacer la conversation</Bouton>}>
+      actions={<>
+        <Bouton genre="discret" icone={History} onClick={() => aller('/assistant/historique')}>Conversations</Bouton>
+        {!!messages?.length && <Bouton icone={Plus} onClick={() => aller('/assistant/nouvelle')}>Nouvelle conversation</Bouton>}
+      </>}>
       <div className="conversation">
         <div className="fil" aria-live="polite">
           {messages?.length === 0 && (
             <div className="amorce">
               <DessinTiroir ouvert />
               <h2>Que cherchez-vous ?</h2>
-              <p>Posez une question sur vos documents, ou joignez-en un pour en parler.</p>
+              <p>Posez une question sur vos documents, ou joignez-en un pour en parler. Écrivez « Retiens que… » pour me confier une information.</p>
               <div className="idees">{IDEES.map((i) => <button key={i} type="button" onClick={() => void poser(i)}>{i}</button>)}</div>
             </div>
           )}
           {etat.passages.attente > 0 && etat.passages.sens && <p className="discret apprend">Tiroir apprend encore {pluriel(etat.passages.attente, 'passage')} de vos documents. Vous pouvez déjà poser vos questions.</p>}
+          {messages?.[0] && periode(messages[0].quand) !== 'Aujourd’hui' && <p className="discret">Conversation commencée le {moment(messages[0].quand)}</p>}
           {messages?.map((m, i) => <Bulle key={m.id} m={m} etape={i === messages.length - 1 ? etape : ''} />)}
           <div ref={fin} />
         </div>
@@ -116,9 +142,12 @@ function Bulle({ m, etape }: { m: Message; etape: string }) {
     <article className={`message ${m.role}`}>
       {m.role === 'user' && m.documents.map((d) => <span key={d.id} className="jeton"><Paperclip size={14} aria-hidden />{d.origine}</span>)}
       {m.contenu && <div className="message-texte"><Texte t={m.contenu} /></div>}
+      {m.role === 'user' && <small>{moment(m.quand)}</small>}
       {etape && <p className="etape-reponse"><i /><i /><i />{etape}</p>}
       {m.role === 'assistant' && m.documents.length > 0 && m.methode === 'ia' && <small className="consultes">Documents consultés</small>}
       {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <Source key={d.id} doc={d} extrait={m.extraits?.[d.id]} />)}</div>}
+      {!!m.souvenirs?.length && m.methode !== 'souvenir' && <small className="consultes">Déjà évoqué</small>}
+      {!!m.souvenirs?.length && <div className="liste">{m.souvenirs.map((s) => <CarteSouvenir key={s.id} s={s} />)}</div>}
       {m.role === 'assistant' && !etape && Icone && m.contenu && <small className="note-methode"><Icone size={13} aria-hidden />{note}</small>}
     </article>
   )

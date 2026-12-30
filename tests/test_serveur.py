@@ -124,9 +124,16 @@ def test_conversation_en_flux(s):
     r, b = appel(s, "POST", "/api/converser", {"question": "Combien reste-t-il à payer ?"})
     ev = [json.loads(x) for x in b.decode().splitlines()]
     assert ev[-1] == {"fin": True} and any("texte" in e for e in ev)
-    assert len(appel(s, "GET", "/api/messages")[1]) == 2
-    appel(s, "DELETE", "/api/messages")
-    assert appel(s, "GET", "/api/messages")[1] == []
+    c = appel(s, "GET", "/api/conversations/du-jour")[1]
+    assert c["id"] == ev[0]["conversation"] and len(c["messages"]) == 2 and c["messages"][0]["quand"]
+    appel(s, "POST", "/api/converser", {"question": "Combien de factures ?", "conversation": c["id"]})
+    assert [(x["id"], x["questions"]) for x in appel(s, "GET", "/api/conversations")[1]] == [(c["id"], 2)]
+    assert len(appel(s, "GET", f"/api/conversations/{c['id']}")[1]["messages"]) == 4
+    appel(s, "DELETE", f"/api/conversations/{c['id']}")
+    assert appel(s, "GET", f"/api/conversations/{c['id']}")[0].status == 404 and appel(s, "GET", "/api/conversations/du-jour")[1]["messages"] == []
+    appel(s, "POST", "/api/converser", {"question": "Combien de factures ?"})
+    appel(s, "DELETE", "/api/conversations")
+    assert appel(s, "GET", "/api/conversations")[1] == []
 
 
 def test_modele_inconnu_refuse(s):

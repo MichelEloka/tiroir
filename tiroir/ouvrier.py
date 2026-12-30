@@ -205,24 +205,28 @@ def comparer(demande: dict) -> dict:
     return {"notes": [round(float(x), 4) for x in v[1:] @ v[0]]}
 
 
+MEMOIRES = {
+    "passages": "SELECT p.id, p.document, p.vecteur FROM passages p JOIN documents d ON d.id=p.document WHERE d.statut NOT IN ('ignore','doublon')",
+    "souvenirs": "SELECT id, conversation, vecteur FROM souvenirs",
+}
+
+
 def chercher(demande: dict) -> dict:
-    """Compare la question à tous les passages. La base est ouverte en lecture seule."""
+    """Compare la question à toute une mémoire. La base est ouverte en lecture seule."""
     import numpy as np
 
     from .vecteurs import DIMENSION
 
     q = vecteurs(demande).calculer([demande["chercher"]])[0]
     c = sqlite3.connect(f"{Path(demande['base']).resolve().as_uri()}?mode=ro", uri=True)
-    lignes = c.execute(
-        f"SELECT p.id, p.document, COALESCE(p.vecteur, zeroblob({DIMENSION * 2})) FROM passages p JOIN documents d ON d.id=p.document WHERE d.statut NOT IN ('ignore','doublon')"
-    ).fetchall()
+    lignes = c.execute(MEMOIRES[demande["memoire"]]).fetchall()
     c.close()
     if demande["documents"] is not None:
         permis = set(demande["documents"])
         lignes = [x for x in lignes if x[1] in permis]
     if not lignes:
         return {"passages": []}
-    notes = np.frombuffer(b"".join(x[2] for x in lignes), np.float16).reshape(-1, DIMENSION).astype(np.float32) @ q
+    notes = np.frombuffer(b"".join(x[2] or bytes(DIMENSION * 2) for x in lignes), np.float16).reshape(-1, DIMENSION).astype(np.float32) @ q
     bonus = dict(demande["bonus"])
     notes += np.array([bonus.get(x[0], 0) for x in lignes], np.float32)
     return {"passages": [[lignes[i][0], round(float(notes[i]), 4)] for i in np.argsort(-notes)[: demande["limite"]]]}

@@ -8,6 +8,10 @@ Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/).
 - Chaque réponse montre sa source : le passage, le fichier, la page, le jour et l'heure de réception. Un clic ouvre le document à cet endroit.
 - L'assistant comprend les noms de fichier (« Que dit scan_0042.pdf ? »), les jours, les heures et la provenance (« documents reçus hier à 14 h », « scannés le 3 décembre », « reçus par e-mail »).
 - « Quand ai-je reçu… ? » et « Où est rangé… ? » reçoivent une réponse exacte, tirée de la base et non de l'IA.
+- Les conversations sont gardées, datées et classées par sujet, avec une page pour les parcourir, y chercher et les supprimer. L'assistant s'en sert pour ses réponses suivantes.
+- « Retiens que… » confie une information à l'assistant. « De quoi avons-nous parlé hier ? » retrouve les échanges.
+- La fiche d'un document montre les conversations qui l'ont cité.
+- Les questions posées avec une version précédente sont conservées, regroupées par jour.
 - La date et l'heure du fichier d'origine sont conservées, y compris pour les fichiers déposés dans la fenêtre et les pièces jointes.
 - Page Documents : tri par année et par expéditeur, nombre de documents par type, mot trouvé surligné, et passages proches quand aucun document ne contient les mots tapés.
 - Fiche d'un document : texte lu, à relire ou à copier, et provenance complète.

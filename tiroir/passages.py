@@ -1,4 +1,5 @@
 """Mémoire de l'assistant : tous les textes lus, découpés en passages que l'on retrouve par leurs mots et par leur sens.
+Les échanges passés (voir conversations.py) sont retrouvés de la même façon.
 
 Chaque passage garde sa place exacte dans la page. Le découpage et les mots sont immédiats ; les vecteurs sont calculés
 ensuite, sans gêner la lecture des documents, par le processus de lecture. Sans eux, la recherche par mots continue seule.
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from .assistant import VIDES
 from .base import Base
+from .conversations import Conversations
 from .regles import cle, rangees
 
 VISE, MAXI = 350, 650  # lettres : assez pour garder le sens, assez court pour une réponse rapide
@@ -65,6 +67,7 @@ class Passages:
     def __init__(self, base: Base, demander, coeurs, modele: Path):
         self.base, self.demander, self.coeurs, self.modele = base, demander, coeurs, modele
         self.panne, self.echecs = not (modele / "reseau.onnx").is_file(), 0
+        self.conversations = Conversations(base, self)
 
     # ---- rangement
 
@@ -87,7 +90,9 @@ class Passages:
             return True
         if self.panne:
             return False
-        lot = self.base.lire("SELECT id, texte FROM passages WHERE vecteur IS NULL ORDER BY id LIMIT ?", LOT)
+        memoire, lot = "passages", self.base.lire("SELECT id, texte FROM passages WHERE vecteur IS NULL ORDER BY id LIMIT ?", LOT)
+        if not lot:
+            memoire, lot = "souvenirs", self.base.lire("SELECT id, question || char(10) || substr(reponse, 1, 600) texte FROM souvenirs WHERE vecteur IS NULL ORDER BY id LIMIT ?", LOT)
         if not lot:
             return False
         rep = self.demander({"vecteurs": [p["texte"] for p in lot], "modele": str(self.modele), "coeurs": self.coeurs()}, 120)
@@ -97,21 +102,24 @@ class Passages:
             return not self.panne
         with self.base.transaction():
             for p, v in zip(lot, rep["vecteurs"]):
-                self.base.ecrire("UPDATE passages SET vecteur=? WHERE id=?", base64.b64decode(v), p["id"])
+                self.base.ecrire(f"UPDATE {memoire} SET vecteur=? WHERE id=?", base64.b64decode(v), p["id"])
         return True
 
+    def en_retard(self) -> bool:
+        return bool(self.base.un("SELECT 1 FROM documents WHERE statut IN ('attente','lecture')") or (not self.panne and self.base.un("SELECT 1 FROM passages WHERE vecteur IS NULL")))
+
     def etat(self) -> dict:
-        n = self.base.un("SELECT (SELECT COUNT(*) FROM passages) passages, (SELECT COUNT(*) FROM passages WHERE vecteur IS NULL) attente")
+        n = self.base.un("SELECT (SELECT COUNT(*) FROM passages) passages, (SELECT COUNT(*) FROM passages WHERE vecteur IS NULL) attente, (SELECT COUNT(*) FROM souvenirs) souvenirs")
         return {**n, "sens": not self.panne}
 
     # ---- recherche
 
-    def _mots_communs(self, question: str) -> dict[int, float]:
+    def _mots_communs(self, question: str, memoire: str) -> dict[int, float]:
         """Part des mots de la question présents dans chaque passage. Un mot rare compte davantage."""
-        total = self.base.un("SELECT COUNT(*) n FROM passages")["n"]
+        total = self.base.un(f"SELECT COUNT(*) n FROM {memoire}")["n"]
         poids, somme = {}, 0.0
         for m in racines(question):
-            ids = self.base.lire(  # dans le passage, ou dans ce que l'on sait du document : nom du fichier, expéditeur, numéro, objet
+            ids = self.base.lire("SELECT rowid i FROM souvenirs_mots WHERE souvenirs_mots MATCH ?", f'"{m}"*') if memoire == "souvenirs" else self.base.lire(  # dans le passage, ou dans ce que l'on sait du document : nom du fichier, expéditeur, numéro, objet
                 "SELECT rowid i FROM passages_mots WHERE passages_mots MATCH ? UNION SELECT id FROM passages WHERE document IN (SELECT rowid FROM recherche WHERE recherche MATCH ?)",
                 f'"{m}"*', f'{{nom emetteur numero objet}} : "{m}"*')
             p = math.log(1 + total / (len(ids) + 0.5))
@@ -120,20 +128,23 @@ class Passages:
                 poids[x["i"]] = poids.get(x["i"], 0) + p
         return {i: p / somme for i, p in poids.items()}
 
-    def chercher(self, question: str, documents: list[int] | None = None, limite: int = 12, mini: float | None = None) -> list[dict]:
-        """Passages les plus proches de la question, du meilleur au moins bon. `mini` remplace la note minimale."""
-        mots, rep = self._mots_communs(question), {"ok": False}
+    def noter(self, question: str, memoire: str, documents: list[int] | None, limite: int) -> tuple[dict[int, float], float, float]:
+        """Note des passages les plus proches, note à partir de laquelle c'est sûr, et note en dessous de laquelle ce n'est rien."""
+        mots, rep = self._mots_communs(question, memoire), {"ok": False}
         if not self.panne:
             rep = self.demander({
-                "chercher": question, "base": str(self.base.fichier), "bonus": [[i, POIDS_MOTS * p] for i, p in mots.items()], "documents": documents,
+                "chercher": question, "memoire": memoire, "base": str(self.base.fichier), "bonus": [[i, POIDS_MOTS * p] for i, p in mots.items()], "documents": documents,
                 "limite": limite, "modele": str(self.modele), "coeurs": self.coeurs()}, 20)
         if rep["ok"]:
-            notes, sur, doute = dict(rep["passages"]), SUR, DOUTE
-        else:
-            notes, sur, doute = mots, SUR_MOTS, DOUTE_MOTS
-            if documents is not None:
-                permis = {p["id"] for p in self.base.lire(f"SELECT id FROM passages WHERE document IN ({','.join('?' * len(documents))})", *documents)}
-                notes = {i: n for i, n in notes.items() if i in permis}
+            return dict(rep["passages"]), SUR, DOUTE
+        if documents is not None:
+            permis = {p["id"] for p in self.base.lire(f"SELECT id FROM passages WHERE document IN ({','.join('?' * len(documents))})", *documents)}
+            mots = {i: n for i, n in mots.items() if i in permis}
+        return mots, SUR_MOTS, DOUTE_MOTS
+
+    def chercher(self, question: str, documents: list[int] | None = None, limite: int = 12, mini: float | None = None) -> list[dict]:
+        """Passages les plus proches de la question, du meilleur au moins bon. `mini` remplace la note minimale."""
+        notes, sur, doute = self.noter(question, "passages", documents, limite)
         if mini is None:
             mini = max(doute, max(notes.values(), default=0) - ECART)
         ids = [i for i in sorted(notes, key=notes.get, reverse=True) if notes[i] >= mini][: limite * 4]

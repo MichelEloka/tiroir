@@ -210,15 +210,17 @@ class Tiroir:
         if d:
             self._lire(d["id"])
             return True
+        if self._un_lot_de_passages():  # avant l'IA, bien plus lente : l'assistant peut déjà répondre
+            return True
         d = self.base.un("SELECT id FROM documents WHERE statut='attente_ia' ORDER BY source!='assistant', id LIMIT 1")
         if d:
             self.lecteur.arreter()  # l'OCR et l'IA ne sont jamais en mémoire en même temps
             self._completer(d["id"])
             return True
-        return self._un_lot_de_passages()
+        return False
 
     def _un_lot_de_passages(self) -> bool:
-        """Quand plus aucun document n'attend : l'assistant apprend les textes lus."""
+        """Quand plus aucun document n'attend d'être lu : l'assistant apprend les textes."""
         self.lecteur.alleger()
         suite = self.passages.avancer()
         self.apprentissage = suite or self.apprentissage

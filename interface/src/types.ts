@@ -46,6 +46,7 @@ export interface DocComplet extends Doc {
   journal: { quand: string; action: string }[]
   texte: string
   original_present: boolean
+  conversations: Conversation[]
 }
 
 export interface Modele {
@@ -78,7 +79,7 @@ export interface Etat {
   en_cours: { id: number; origine: string; statut: Statut; source: string }[]
   ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
   modeles_dossier: string
-  passages: { passages: number; attente: number; sens: boolean }
+  passages: { passages: number; attente: number; souvenirs: number; sens: boolean }
   prochain: string | null
   message: string
   memoire: { totale: number; libre: number; service: number; lecture: number; ia: number }
@@ -115,6 +116,14 @@ export interface Message {
   role: 'user' | 'assistant'
   contenu: string
   documents: Doc[]
-  methode?: 'calcul' | 'recherche' | 'ia'
+  quand: string
+  methode?: Methode
   extraits?: Record<number, Extrait>
+  souvenirs?: Souvenir[]
 }
+export type Methode = 'calcul' | 'recherche' | 'ia' | 'note' | 'souvenir'
+
+/** Échange passé, ou note de l'utilisateur (« Retiens que… »). */
+export interface Souvenir { id: number; conversation: number; quand: string; genre: Methode; question: string; reponse: string }
+
+export interface Conversation { id: number; titre: string; debut: string; fin: string; sujet: TypeDoc | 'note' | null; questions: number }

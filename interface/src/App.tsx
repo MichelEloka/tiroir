@@ -7,6 +7,7 @@ import { Meuble } from './Meuble'
 import { Accueil } from './pages/Accueil'
 import { Assistant } from './pages/Assistant'
 import { Bienvenue } from './pages/Bienvenue'
+import { Conversations } from './pages/Conversations'
 import { Documents } from './pages/Documents'
 import { PageDocument, Verifier } from './pages/Fiche'
 import { Reglages } from './pages/Reglages'
@@ -51,7 +52,7 @@ function Cadre() {
       {page === 'documents' && <Documents key={route[1]} depart={route[1]} />}
       {page === 'document' && <PageDocument key={route[1]} id={Number(route[1])} passage={route[2]?.split('-').map(Number)} />}
       {page === 'tableau' && <TableauDeBord />}
-      {page === 'assistant' && <Assistant />}
+      {page === 'assistant' && (route[1] === 'historique' ? <Conversations /> : <Assistant demande={route[1]} />)}
       {page === 'reglages' && <Reglages onglet={route[1] ?? 'dossiers'} />}
       {page !== 'assistant' && <DepotPartout />}
     </div>

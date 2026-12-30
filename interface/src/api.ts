@@ -64,11 +64,11 @@ export function useLecture<T>(chemin: string | null, version: number) {
   return { valeur, erreur, relire }
 }
 
-export async function converser(question: string, joints: number[], recevoir: (e: Evenement) => void, signal: AbortSignal) {
+export async function converser(question: string, joints: number[], conversation: number | null, recevoir: (e: Evenement) => void, signal: AbortSignal) {
   const r = await fetch('/api/converser', {
     method: 'POST',
     headers: { 'X-Tiroir': '1' },
-    body: JSON.stringify({ question, joints }),
+    body: JSON.stringify({ question, joints, conversation }),
     signal,
   })
   if (!r.ok || !r.body) throw new Erreur((await r.json().catch(() => ({}))).erreur ?? 'Une erreur est survenue.', r.status)
@@ -83,10 +83,12 @@ export async function converser(question: string, joints: number[], recevoir: (e
   }
 }
 export interface Evenement {
+  conversation?: number
   attente?: boolean
   sources?: import('./types').Doc[]
   extraits?: Record<number, import('./types').Extrait>
-  methode?: 'calcul' | 'recherche' | 'ia'
+  souvenirs?: import('./types').Souvenir[]
+  methode?: import('./types').Methode
   texte?: string
   fin?: boolean
 }

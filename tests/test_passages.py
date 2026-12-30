@@ -99,7 +99,7 @@ def lettres(t):
 
 @avec_modele
 def test_recherche_par_le_sens(lettres):
-    assert lettres.passages.etat() == {"passages": lettres.passages.etat()["passages"], "attente": 0, "sens": True}
+    assert lettres.passages.etat() == {"passages": lettres.passages.etat()["passages"], "attente": 0, "souvenirs": 0, "sens": True}
     for question, attendu in [*ORDINAIRES, ("Est-ce que mes lunettes sont prises en charge ?", "mutuelle"), ("Quel salarié doit voir un docteur ?", "medecine")]:
         assert lettres.noms[lettres.passages.chercher(question)[0]["document"]] == attendu, question
     un = next(iter(lettres.noms))
@@ -126,3 +126,18 @@ def test_l_ia_ne_recoit_que_l_utile(lettres, monkeypatch):
     list(assistant.repondre(lettres.base, lettres.ia, lettres.passages, "Qui a reçu de la vaisselle cassée ?", []))
     assert "assiettes" in vus[0] and len(vus[0]) < assistant.BUDGET + 1500
     lettres.base.regler(ia={"connectee": False})
+
+
+def test_les_textes_sont_appris_avant_l_ia(t, poser, monkeypatch):
+    """L'IA peut mettre plusieurs minutes : l'assistant ne doit pas l'attendre pour connaître les documents."""
+    ordre = []
+    monkeypatch.setattr(t.ia, "disponible", lambda: True)
+    monkeypatch.setattr(t.lecteur, "demander", lambda d, *a, **k: ordre.append("passages") or {"ok": True, "vecteurs": ["AAA="] * len(d["vecteurs"])})
+    monkeypatch.setattr(t, "_completer", lambda i: ordre.append("ia") or t.base.changer(i, statut="verifier"))
+    for n in "ab":
+        poser(f"{n}.pdf", segs("Bonjour", f"Lettre {n} sans expéditeur"))
+    t.analyser_dossier()
+    assert t.passages.en_retard()
+    while t._un_document():
+        pass
+    assert ordre == ["passages", "ia", "ia"] and not t.passages.en_retard()

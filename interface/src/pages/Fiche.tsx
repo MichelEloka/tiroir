@@ -205,6 +205,12 @@ function Fiche({ id, apres, passage }: { id: number; apres?: () => void; passage
           {d.date_fichier && <div><dt>Fichier créé le</dt><dd>{moment(d.date_fichier)}</dd></div>}
           <div><dt>Reçu le</dt><dd>{moment(d.recu)}{PROVENANCES[d.source]}</dd></div>
         </dl>
+        {d.conversations.length > 0 && (
+          <details className="journal">
+            <summary>Conversations sur ce document</summary>
+            <ul>{d.conversations.map((c) => <li key={c.id}><time>{moment(c.fin)}</time><a href={`#/assistant/${c.id}`}>{c.titre}</a></li>)}</ul>
+          </details>
+        )}
         {d.journal.length > 0 && (
           <details className="journal">
             <summary>Historique</summary>
