@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import __version__, assistant, catalogue, nommage, regles, systeme, tableau, tableur
+from .telechargement import Refuse
 from .traitement import COURRIEL, EXTENSIONS, Tiroir
 
 WEB = Path(__file__).with_name("web")
@@ -82,6 +83,7 @@ class Actions:
             "compte": {"verifier": n.get("verifier", 0) + n.get("erreur", 0), "classe": n.get("classe", 0), "doublon": n.get("doublon", 0),
                        "file": sum(n.get(s, 0) for s in ("attente", "lecture", "attente_ia", "ia"))},
             "en_cours": en_cours, "passages": t.passages.etat(), "ia": ia, "modeles_dossier": str(t.dossier / "modeles"), "telechargement": t.telechargement.etat(),
+            "maj": t.maj.etat(), "nouveautes": t.maj.nouveautes(),
             "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
             "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
             "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
@@ -263,13 +265,15 @@ class Actions:
 
     def reglages(self, req) -> dict:
         corps, r = req.json(), self.t.base.reglages()
-        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "pret", "ia"}
+        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "pret", "ia", "maj"}
         if inconnus := set(corps) - permis:
             raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
         nouveau = {**r, **corps}
         if "ia" in corps:
             nouveau["ia"] = {**r["ia"], **{c: v for c, v in corps["ia"].items() if c in ("usage", "repos", "carte_graphique")}}
             nouveau["ia"]["repos"] = max(15, min(int(nouveau["ia"]["repos"]), 1800))
+        if "maj" in corps:
+            nouveau["maj"] = {**r["maj"], "auto": corps["maj"].get("auto") is True}
         if "entree" in corps or "sortie" in corps:
             self._verifier_dossiers(nouveau["entree"], nouveau["sortie"])
         f = nouveau["frequence"]
@@ -460,6 +464,20 @@ class Actions:
 
         return Flux(suite())
 
+    # ---- mises à jour de Tiroir
+
+    def maj_verifier(self, req) -> dict:
+        try:
+            self.t.maj.verifier(auto=req.json().get("auto") is True)
+        except Refuse as e:
+            raise Refus(503, str(e)) from None
+        return self.etat(req)
+
+    def maj_agir(self, req, action) -> dict:
+        m = self.t.maj
+        {"telecharger": m.telecharger, "annuler": m.annuler, "installer": m.installer, "plus-tard": m.plus_tard, "lues": m.lues}[action]()
+        return self.etat(req)
+
     def quitter(self, req) -> dict:
         threading.Timer(0.3, self.quitter_service).start()
         return {}
@@ -490,6 +508,7 @@ ROUTES = [
     ("GET", r"/api/ia/catalogue", "catalogue"), ("POST", r"/api/ia/telecharger", "telecharger"), ("DELETE", r"/api/ia/telecharger", "annuler_telechargement"), ("DELETE", r"/api/ia/modeles/([\w.-]+)", "supprimer_modele"),
     ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/conversations", "conversations"), ("DELETE", r"/api/conversations", "oublier_tout"),
     ("GET", r"/api/conversations/du-jour", "conversation_du_jour"), ("GET", r"/api/conversations/(\d+)", "conversation"), ("DELETE", r"/api/conversations/(\d+)", "oublier_conversation"),
+    ("POST", r"/api/maj/verifier", "maj_verifier"), ("POST", r"/api/maj/(telecharger|annuler|installer|plus-tard|lues)", "maj_agir"),
     ("GET", r"/api/entree", "entree"), ("POST", r"/api/converser", "converser"), ("POST", r"/api/quitter", "quitter"), ("POST", r"/api/fenetre-fermee", "fenetre_fermee"),
 ]
 ROUTES = [(m, re.compile(p + r"\Z"), a) for m, p, a in ROUTES]

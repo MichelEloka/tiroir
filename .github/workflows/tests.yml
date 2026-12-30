@@ -1,0 +1,91 @@
+# Obligatoire avant toute fusion dans main, et avant toute publication.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  interface:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: interface/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: interface
+      - run: npm test
+        working-directory: interface
+      - run: npm run build
+        working-directory: interface
+      - name: L'interface compilée correspond au code
+        shell: bash
+        run: |
+          if [ -n "$(git status --porcelain tiroir/web)" ]; then
+            git status --porcelain tiroir/web
+            echo "::error::tiroir/web n'est pas à jour : lancer « npm run build » dans interface, puis enregistrer le résultat."
+            exit 1
+          fi
+
+  service:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/preparer
+      - name: Lecture, règles, assistant, mises à jour et parcours dans Edge
+        env:
+          PYTHONUTF8: "1"
+        run: .venv\Scripts\python -m pytest tests --durations=8
+
+  installateur:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/preparer
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: interface/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: installeur/construction/nsis
+          key: nsis-3.13
+      - name: Fabriquer Tiroir, et une fausse version précédente
+        run: ./installeur/construire.ps1 -SansInstallateur -Essai 0.0.1
+      - name: Installer, mettre à jour, laisser Tiroir se mettre à jour seul, désinstaller
+        env:
+          PYTHONUTF8: "1"
+          TIROIR_INSTALLEUR: "1"
+          TIROIR_IMAGES: ${{ runner.temp }}
+        run: .venv\Scripts\python -m pytest tests\test_installeur.py --durations=5
+      - name: Photos des fenêtres
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: photos
+          path: ${{ runner.temp }}/maj-*.png
+          if-no-files-found: ignore
+          retention-days: 7

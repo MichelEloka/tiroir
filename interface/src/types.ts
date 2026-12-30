@@ -69,7 +69,10 @@ export interface Reglages {
   coeurs: number
   alerte_jours: number
   theme: 'auto' | 'clair' | 'sombre'
+  maj: { auto: boolean }
 }
+
+export interface VersionTiroir { version: string; date: string; points: string[] }
 
 export interface Etat {
   version: string
@@ -80,6 +83,12 @@ export interface Etat {
   ia: { etat: 'deconnectee' | 'absente' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
   modeles_dossier: string
   telechargement: { id: string; nom: string; fait: number; total: number; erreur: string } | null
+  /** Mise à jour de Tiroir : « version » est vide s'il est à jour. */
+  maj: {
+    version: string | null; taille: number; correction: boolean; versions: VersionTiroir[]
+    phase: '' | 'telechargement' | 'prete' | 'installation'; fait: number; erreur: string; verifiee: string | null; proposer: boolean
+  }
+  nouveautes: VersionTiroir[]
   passages: { passages: number; attente: number; souvenirs: number; sens: boolean }
   prochain: string | null
   message: string

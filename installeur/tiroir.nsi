@@ -9,6 +9,7 @@
 ; - l'IA est facultative : Tiroir mesure l'ordinateur (tiroir\catalogue.py) et cette page affiche son conseil.
 ;   Un modèle placé à côté de ce fichier, ou dans un dossier « modeles », est copié au lieu d'être téléchargé.
 ;
+; /MAJ : lancé par Tiroir lui-même (tiroir\maj.py). Seul l'avancement s'affiche, puis Tiroir se rouvre, dans la nouvelle version ou dans l'ancienne.
 ; Sans fenêtre : /S, et /D=dossier en dernier. Désinstallation : /S, et /DONNEES pour effacer aussi les réglages.
 
 Unicode true
@@ -54,6 +55,7 @@ VIAddVersionKey /LANG=1036 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1036 "LegalCopyright" ""
 
 Var Installee ; version déjà présente, vide si c'est une première installation
+Var Maj ; 1 si Tiroir se met à jour lui-même
 Var Titre
 Var Texte
 Var Effacer
@@ -75,6 +77,7 @@ Var Hauteur
 !define MUI_HEADERIMAGE_UNBITMAP "images\entete.bmp"
 !define MUI_ABORTWARNING
 
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PasserSiMaj
 !define MUI_WELCOMEPAGE_TITLE "$Titre"
 !define MUI_WELCOMEPAGE_TEXT "$Texte"
 !insertmacro MUI_PAGE_WELCOME
@@ -93,6 +96,7 @@ Page custom PageIa LireIa
 !define MUI_FINISHPAGE_SHOWREADME ""
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Ajouter une icône sur le Bureau"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION IconeBureau
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PasserSiMaj
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinMiseAJour
 !insertmacro MUI_PAGE_FINISH
 
@@ -116,10 +120,18 @@ Function .onInit
   ${IfNot} ${FileExists} "$0\Tiroir.exe"
     StrCpy $Installee ""
   ${EndIf}
+  StrCpy $Maj 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/MAJ" $1
+  ${IfNot} ${Errors}
+  ${AndIf} $Installee != ""
+    StrCpy $Maj 1
+  ${EndIf}
 
   ${If} $Installee == ""
     StrCpy $Titre "Installer Tiroir"
-    StrCpy $Texte "Tiroir lit vos courriers, devis et factures, leur donne un nom clair et range une copie au bon endroit.$\r$\n$\r$\nTout se passe sur cet ordinateur : aucun document n'est envoyé en ligne.$\r$\n$\r$\nL'installation ne demande pas de mot de passe administrateur. Internet ne sert que si vous choisissez d'ajouter un modèle d'IA."
+    StrCpy $Texte "Tiroir lit vos courriers, devis et factures, leur donne un nom clair et range une copie au bon endroit.$\r$\n$\r$\nTout se passe sur cet ordinateur : aucun document n'est envoyé en ligne.$\r$\n$\r$\nL'installation ne demande pas de mot de passe administrateur. Internet ne sert qu'à chercher les mises à jour de Tiroir et, si vous en choisissez un, à recevoir un modèle d'IA."
   ${Else}
     ${VersionCompare} "$Installee" "${VERSION}" $1
     ${If} $1 == 1
@@ -134,6 +146,12 @@ Function .onInit
       StrCpy $Texte "Tiroir passera de la version $Installee à la version ${VERSION}."
     ${EndIf}
     StrCpy $Texte "$Texte$\r$\n$\r$\nVos réglages, votre historique et vos documents sont conservés. Si Tiroir est ouvert, il sera fermé pendant l'opération."
+  ${EndIf}
+FunctionEnd
+
+Function PasserSiMaj
+  ${If} $Maj == 1
+    Abort
   ${EndIf}
 FunctionEnd
 
@@ -181,6 +199,9 @@ FunctionEnd
 !macroend
 
 Function PageIa
+  ${If} $Maj == 1
+    Abort
+  ${EndIf}
   ReadINIStr $R9 "$Conseil" "pc" "nombre"
   ReadINIStr $R8 "$Conseil" "pc" "deja"
   ${If} $R9 == ""
@@ -283,6 +304,10 @@ Function Restaurer
 FunctionEnd
 
 Section "Tiroir"
+  ${If} $Maj == 1
+    SetAutoClose true
+    BringToFront
+  ${EndIf}
   SetOutPath "$INSTDIR"
   Call Restaurer ; une mise à jour précédente a pu être coupée
 
@@ -342,6 +367,7 @@ Section "Tiroir"
   ${EndIf}
 
   ${IfNot} ${Silent}
+  ${AndIf} $Maj == 0
     DetailPrint "Mesure de cet ordinateur pour l'IA locale..."
     InitPluginsDir
     StrCpy $Conseil "$PLUGINSDIR\conseil.ini"
@@ -349,8 +375,18 @@ Section "Tiroir"
   ${EndIf}
 SectionEnd
 
+Function .onInstSuccess
+  ${If} $Maj == 1
+    Exec '"$INSTDIR\Tiroir.exe"'
+  ${EndIf}
+FunctionEnd
+
 Function .onInstFailed
   Call Restaurer
+  ${If} $Maj == 1 ; l'ancienne version se rouvre et explique ce qui s'est passé
+    Exec '"$INSTDIR\Tiroir.exe"'
+    Quit
+  ${EndIf}
 FunctionEnd
 
 ; ---------------------------------------------------------------- désinstallation

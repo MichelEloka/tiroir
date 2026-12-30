@@ -85,6 +85,7 @@ DEFAUTS = {
     "coeurs": 0,
     "alerte_jours": 7,
     "theme": "auto",
+    "maj": {"auto": True, "vue": "", "reportee": "", "tentee": ""},  # versions lue et en cours d'installation, jour du dernier « Plus tard »
     "dernier_passage": None,
 }
 

@@ -4,6 +4,7 @@ import { Bouton, DessinTiroir } from './composants'
 import { aller, Fournisseur, useRoute, useTiroir } from './contexte'
 import { pluriel } from './format'
 import { Meuble } from './Meuble'
+import { MiseAJour } from './MiseAJour'
 import { Accueil } from './pages/Accueil'
 import { Assistant } from './pages/Assistant'
 import { Bienvenue } from './pages/Bienvenue'
@@ -55,6 +56,7 @@ function Cadre() {
       {page === 'assistant' && (route[1] === 'historique' ? <Conversations /> : <Assistant demande={route[1]} />)}
       {page === 'reglages' && <Reglages onglet={route[1] ?? 'dossiers'} />}
       {page !== 'assistant' && <DepotPartout />}
+      <MiseAJour />
     </div>
   )
 }

@@ -1,17 +1,18 @@
 # Versions
 
-Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/).
+Les numéros suivent le [versionnage sémantique](https://semver.org/lang/fr/). Tiroir affiche ces lignes à l'utilisateur avant et après chaque mise à jour : elles doivent être écrites pour lui. Une ligne qui commence par « Correction : » est montrée à part.
 
 ## 0.4.0 — 30 décembre 2026
 
-- L'installateur mesure l'ordinateur (mémoire, processeur, disque, court essai de vitesse) et propose le modèle d'IA adapté, coché d'avance. Les autres restent possibles, avec un avertissement clair. Ceux que l'ordinateur ne peut pas faire tourner sont grisés, avec la raison. « Continuer sans IA » est toujours possible.
+- Tiroir se met à jour depuis sa propre fenêtre. Quand une version est disponible, il le dit à l'ouverture et vous choisissez : mettre à jour maintenant ou plus tard. Un bouton permet aussi de chercher une mise à jour dans Réglages > Cet ordinateur.
+- Après une mise à jour, Tiroir se rouvre seul et montre ce qui a changé. Si elle échoue, l'ancienne version est remise en place et Tiroir l'explique.
+- À l'installation, Tiroir mesure votre ordinateur et propose le modèle d'IA qui lui convient. Les autres restent possibles, avec un avertissement clair. Ceux que l'ordinateur ne peut pas faire tourner sont grisés. « Continuer sans IA » est toujours possible.
 - La même liste se trouve dans Réglages > IA locale, pour changer de modèle plus tard ou le supprimer.
-- Le modèle choisi est téléchargé en arrière-plan à l'ouverture de Tiroir. Le téléchargement reprend où il en était après une coupure, et le fichier reçu est contrôlé. Un modèle placé à côté du fichier d'installation est utilisé sans Internet.
-- Les modèles proposés ont été comparés sur le vrai travail de Tiroir (`scripts/evaluer_ia.py`).
+- Le modèle choisi est téléchargé pendant que vous travaillez. Le téléchargement reprend où il en était après une coupure. Un modèle placé à côté du fichier d'installation est utilisé sans Internet.
+- L'IA répond plus vite, sans gêner les autres programmes.
 - Correction : les questions contenant « combien », « quelle somme » ou « dois-je » ne cherchaient que dans les factures. La réponse est maintenant trouvée aussi dans un bail, un contrat ou une lettre.
 - Correction : les petits modèles d'IA perdaient les centimes des montants.
-- Correction : une réponse de l'IA qui tourne en boucle est coupée.
-- L'IA utilise plus de cœurs pour répondre plus vite, et toujours en priorité basse.
+- Correction : une réponse de l'IA pouvait se répéter sans fin. Elle est maintenant coupée.
 
 ## 0.3.0 — 30 décembre 2026
 

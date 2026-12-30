@@ -1,0 +1,30 @@
+name: Préparer Python et les fichiers d'IA
+description: Installe Python et les bibliothèques, puis le moteur d'IA et le modèle de recherche, gardés d'une fois sur l'autre.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14"
+        cache: pip
+        cache-dependency-path: requirements*.txt
+    - name: Bibliothèques Python
+      shell: pwsh
+      run: |
+        python -m venv .venv
+        .venv\Scripts\python -m pip install --disable-pip-version-check --quiet -r requirements-dev.txt
+        if ($LASTEXITCODE) { exit 1 }
+    # Les scripts contrôlent l'empreinte de ce qu'ils téléchargent. La clé change avec eux.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          moteur
+          vecteurs
+        key: ia-${{ hashFiles('scripts/installer-moteur.ps1', 'scripts/preparer_vecteurs.py') }}
+    - name: Moteur d'IA et modèle de recherche
+      shell: pwsh
+      env:
+        PYTHONUTF8: "1"
+      run: |
+        if (-not (Test-Path moteur\llama-server.exe)) { ./scripts/installer-moteur.ps1 }
+        if (-not (Test-Path vecteurs\reseau.onnx)) { .venv\Scripts\python scripts\preparer_vecteurs.py; if ($LASTEXITCODE) { exit 1 } }
