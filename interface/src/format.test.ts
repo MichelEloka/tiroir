@@ -1,0 +1,34 @@
+import { expect, test } from 'vitest'
+import { dateCourte, echeance, joursAvant, lireMontant, passage, pluriel, taille } from './format'
+import { graduations } from './graphiques'
+import { champsVisibles } from './pages/Fiche'
+
+const J = new Date(2026, 11, 30, 12)
+
+test('montants saisis à la française', () => {
+  expect(['1 240,50', '1240.5', '1.240,50 €', '12', '-3,2', 'abc', ''].map(lireMontant)).toEqual([1240.5, 1240.5, 1240.5, 12, -3.2, null, null])
+})
+test('dates sans décalage de fuseau', () => {
+  expect(dateCourte('2026-01-01')).toBe('1 janv. 2026')
+  expect(joursAvant('2026-12-31', J)).toBe(1)
+  expect(joursAvant('2027-03-29', J)).toBe(89) // passage à l'heure d'été
+})
+test('échéances', () => {
+  expect(['2026-12-27', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-04'].map((d) => echeance(d, J))).toEqual([
+    'En retard de 3 jours', 'En retard d’un jour', 'Aujourd’hui', 'Demain', 'Dans 5 jours'])
+})
+test('prochain passage', () => {
+  expect(passage('2026-12-30T20:00', J)).toBe('Aujourd’hui à 20:00')
+  expect(passage('2026-12-31T07:30', J)).toBe('Demain à 07:30')
+  expect(passage(null, J)).toBe('Seulement à votre demande')
+})
+test('graduations rondes qui couvrent le maximum', () => {
+  for (const m of [0, 0.4, 7, 99, 101, 1234, 10001, 987654]) expect(graduations(m).at(-1)!).toBeGreaterThanOrEqual(m)
+  expect(graduations(1900)).toEqual([0, 500, 1000, 1500, 2000])
+})
+test('tailles, pluriels et champs utiles', () => {
+  expect(taille(35 * 1024 ** 2)).toBe('35 Mo')
+  expect(pluriel(1, 'document')).toBe('1 document')
+  expect(pluriel(0, 'document')).toBe('0 document')
+  expect(champsVisibles('courrier')).not.toContain('total_ttc')
+})

@@ -1,0 +1,264 @@
+{
+ "document_0000.pdf": {
+  "type": "facture",
+  "date_document": "2026-01-03",
+  "emetteur": "Plomberie Imaginaire SARL",
+  "numero": "FA-2026-0100",
+  "date_echeance": "2026-02-02",
+  "total_ht": 704.56,
+  "tva": 70.46,
+  "total_ttc": 775.02
+ },
+ "scan_0001.jpg": {
+  "type": "facture",
+  "date_document": "2026-01-08",
+  "emetteur": "Papeterie Fictive",
+  "numero": "2601-118",
+  "date_echeance": "2026-02-07",
+  "total_ht": 1146.99,
+  "tva": 229.4,
+  "total_ttc": 1376.39
+ },
+ "document_0002.pdf": {
+  "type": "facture",
+  "date_document": "2026-02-13",
+  "emetteur": "Électricité Exemple SAS",
+  "numero": "E20260002",
+  "date_echeance": "2026-03-15",
+  "total_ht": 1201.81,
+  "tva": 240.36,
+  "total_ttc": 1442.17
+ },
+ "document_0003.pdf": {
+  "type": "facture",
+  "date_document": "2026-03-18",
+  "emetteur": "Propreté Sans Nom",
+  "numero": "F2603",
+  "date_echeance": "2026-04-17",
+  "total_ht": 3376.64,
+  "tva": 675.33,
+  "total_ttc": 4051.97
+ },
+ "scan_0004.jpg": {
+  "type": "facture",
+  "date_document": "2026-04-23",
+  "emetteur": "Télécom Factice SA",
+  "numero": "TF/2026004",
+  "date_echeance": "2026-05-23",
+  "total_ht": 782.08,
+  "tva": 156.42,
+  "total_ttc": 938.5
+ },
+ "document_0005.pdf": {
+  "type": "facture",
+  "date_document": "2026-05-04",
+  "emetteur": "Plomberie Imaginaire SARL",
+  "numero": "FA-2026-0105",
+  "date_echeance": "2026-06-03",
+  "total_ht": 1768.82,
+  "tva": 176.88,
+  "total_ttc": 1945.7
+ },
+ "document_0006.pdf": {
+  "type": "facture",
+  "date_document": "2026-06-09",
+  "emetteur": "Papeterie Fictive",
+  "numero": "2606-118",
+  "date_echeance": "2026-07-09",
+  "total_ht": 2282.55,
+  "tva": 456.51,
+  "total_ttc": 2739.06
+ },
+ "scan_0007.jpg": {
+  "type": "facture",
+  "date_document": "2026-06-14",
+  "emetteur": "Électricité Exemple SAS",
+  "numero": "E20260007",
+  "date_echeance": "2026-07-14",
+  "total_ht": 2617.3,
+  "tva": 523.46,
+  "total_ttc": 3140.76
+ },
+ "document_0008.pdf": {
+  "type": "facture",
+  "date_document": "2026-07-19",
+  "emetteur": "Propreté Sans Nom",
+  "numero": "F2608",
+  "date_echeance": "2026-08-18",
+  "total_ht": 849.41,
+  "tva": 169.88,
+  "total_ttc": 1019.29
+ },
+ "document_0009.pdf": {
+  "type": "facture",
+  "date_document": "2026-08-24",
+  "emetteur": "Télécom Factice SA",
+  "numero": "TF/2026009",
+  "date_echeance": "2026-09-23",
+  "total_ht": 1019.88,
+  "tva": 203.98,
+  "total_ttc": 1223.86
+ },
+ "scan_0010.jpg": {
+  "type": "facture",
+  "date_document": "2026-09-05",
+  "emetteur": "Plomberie Imaginaire SARL",
+  "numero": "FA-2026-0110",
+  "date_echeance": "2026-10-05",
+  "total_ht": 2391.64,
+  "tva": 239.16,
+  "total_ttc": 2630.8
+ },
+ "document_0011.pdf": {
+  "type": "facture",
+  "date_document": "2026-10-10",
+  "emetteur": "Papeterie Fictive",
+  "numero": "2611-118",
+  "date_echeance": "2026-11-09",
+  "total_ht": 3237.58,
+  "tva": 647.52,
+  "total_ttc": 3885.1
+ },
+ "document_0012.pdf": {
+  "type": "facture",
+  "date_document": "2026-11-15",
+  "emetteur": "Électricité Exemple SAS",
+  "numero": "E20260012",
+  "date_echeance": "2026-12-15",
+  "total_ht": 538.29,
+  "tva": 107.66,
+  "total_ttc": 645.95
+ },
+ "scan_0013.jpg": {
+  "type": "facture",
+  "date_document": "2026-12-20",
+  "emetteur": "Propreté Sans Nom",
+  "numero": "F2613",
+  "date_echeance": "2027-01-19",
+  "total_ht": 3549.82,
+  "tva": 709.96,
+  "total_ttc": 4259.78
+ },
+ "facture-plombier.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-04",
+  "emetteur": "Plomberie Imaginaire SARL",
+  "numero": "FA-2026-0387",
+  "date_echeance": "2027-01-04",
+  "total_ht": 1345.74,
+  "tva": 134.57,
+  "total_ttc": 1480.31
+ },
+ "facture-plombier - copie.pdf": {
+  "doublon": true
+ },
+ "scan_de_travers.jpg": {
+  "type": "facture",
+  "date_document": "2026-12-08",
+  "emetteur": "Propreté Sans Nom",
+  "numero": "F2690",
+  "date_echeance": "2027-01-07",
+  "total_ht": 1484.89,
+  "tva": 296.98,
+  "total_ttc": 1781.87
+ },
+ "scan_tourne.jpg": {
+  "type": "facture",
+  "date_document": "2026-12-11",
+  "emetteur": "Électricité Exemple SAS",
+  "numero": "E20260099",
+  "date_echeance": "2027-01-10",
+  "total_ht": 484.75,
+  "tva": 96.95,
+  "total_ttc": 581.7
+ },
+ "chaudiere.pdf": {
+  "type": "facture",
+  "date_document": "2026-11-17",
+  "emetteur": "Établissements Imaginaire & Fils",
+  "numero": "26-1149",
+  "date_echeance": "2026-12-17",
+  "total_ht": 4000.0,
+  "tva": 454.0,
+  "total_ttc": 4454.0,
+  "net_a_payer": 3154.0
+ },
+ "graphiste.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-02",
+  "emetteur": "Camille Exemple - Graphiste",
+  "numero": "CE-2026-031",
+  "date_echeance": "2027-01-01",
+  "total_ht": 350.0,
+  "tva": 0.0,
+  "total_ttc": 350.0
+ },
+ "retour_papier.pdf": {
+  "type": "avoir",
+  "date_document": "2026-11-20",
+  "emetteur": "Papeterie Fictive",
+  "numero": "AV-26-007",
+  "total_ht": 43.0,
+  "tva": 8.6,
+  "total_ttc": 51.6
+ },
+ "proposition_0.pdf": {
+  "type": "devis",
+  "date_document": "2026-12-01",
+  "emetteur": "Électricité Exemple SAS",
+  "numero": "D-2026-61",
+  "total_ht": 1293.61,
+  "tva": 258.72,
+  "total_ttc": 1552.33
+ },
+ "proposition_1.pdf": {
+  "type": "devis",
+  "date_document": "2026-10-14",
+  "emetteur": "Plomberie Imaginaire SARL",
+  "numero": "D-2026-62",
+  "total_ht": 2146.76,
+  "tva": 429.35,
+  "total_ttc": 2576.11
+ },
+ "facture_electronique.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-15",
+  "emetteur": "Télécom Factice SA",
+  "numero": "TF/2026990",
+  "date_echeance": "2027-01-15",
+  "total_ht": 49.9,
+  "tva": 9.98,
+  "total_ttc": 59.88
+ },
+ "scan_0021.jpg": {
+  "type": "courrier",
+  "date_document": "2026-12-09",
+  "emetteur": "Assurance Fictive Mutuelle",
+  "numero": "AFM-77120"
+ },
+ "courrier_mairie.pdf": {
+  "type": "courrier",
+  "date_document": "2026-11-26",
+  "emetteur": "Mairie d'Exempleville",
+  "numero": "VOI-2026-412"
+ },
+ "scan_0022.jpg": {
+  "type": "courrier",
+  "date_document": "2026-12-18",
+  "emetteur": "Papeterie Fictive"
+ },
+ "prospectus.png": {
+  "type": "autre",
+  "a_verifier": true
+ },
+ "Facture 2612-118.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-21",
+  "emetteur": "Papeterie Fictive",
+  "numero": "2612-118",
+  "date_echeance": "2027-01-20",
+  "total_ht": 1239.48,
+  "tva": 247.9,
+  "total_ttc": 1487.38
+ }
+}

@@ -1,0 +1,202 @@
+"""Ce qui touche à l'ordinateur : mémoire, processus enfants, dossiers, démarrage."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import psutil
+
+WINDOWS = sys.platform == "win32"
+_travail = None  # « job » Windows : si Tiroir s'arrête, ses processus s'arrêtent aussi
+
+
+def racine() -> Path:
+    """Dossier de l'application, empaquetée ou non."""
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+
+
+def _job():
+    """Garantit qu'aucun moteur d'IA ne reste en mémoire si l'application est fermée de force."""
+    global _travail
+    if _travail is None and WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+
+        class Base(ctypes.Structure):
+            _fields_ = [
+                ("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD),
+            ]
+
+        class Etendu(ctypes.Structure):
+            _fields_ = [("base", Base), ("io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+
+        infos = Etendu()
+        infos.base.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+        poignee = k.CreateJobObjectW(None, None)
+        if poignee and k.SetInformationJobObject(poignee, 9, ctypes.byref(infos), ctypes.sizeof(infos)):
+            _travail = (k, poignee)
+        else:
+            _travail = False
+    return _travail
+
+
+def lancer(commande: list[str], **options) -> subprocess.Popen:
+    """Lance un processus enfant discret : sans fenêtre et en priorité basse."""
+    if WINDOWS:
+        options["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    p = subprocess.Popen(commande, **options)
+    if _job():
+        k, poignee = _travail
+        k.AssignProcessToJobObject(poignee, int(p._handle))
+    return p
+
+
+def commande_python(module: str) -> list[str]:
+    """Même programme, autre rôle. Fonctionne aussi une fois l'application empaquetée."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, f"--role={module}"]
+    return [sys.executable, "-m", "tiroir", f"--role={module}"]
+
+
+def coeurs_conseilles() -> int:
+    """Moitié des cœurs physiques, 4 au plus : le PC reste utilisable pendant le traitement."""
+    return max(1, min(4, (psutil.cpu_count(logical=False) or 2) // 2))
+
+
+def memoire() -> dict:
+    m = psutil.virtual_memory()
+    return {"totale": m.total, "libre": m.available}
+
+
+def memoire_processus(pid: int | None) -> int:
+    """Mémoire d'un processus et de ceux qu'il a lancés."""
+    if not pid:
+        return 0
+    total = 0
+    try:
+        p = psutil.Process(pid)
+        for q in (p, *p.children(recursive=True)):
+            try:
+                total += q.memory_info().rss
+            except psutil.Error:
+                pass
+    except psutil.Error:
+        pass
+    return total
+
+
+def memoire_service() -> int:
+    return psutil.Process().memory_info().rss
+
+
+def ouvrir(chemin: Path) -> None:
+    if WINDOWS:
+        os.startfile(chemin)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(chemin)])
+
+
+def montrer(chemin: Path) -> None:
+    if WINDOWS:
+        subprocess.Popen(f'explorer /select,"{chemin}"')
+    else:
+        ouvrir(chemin.parent)
+
+
+def choisir_dossier(titre: str, depart: str) -> str | None:
+    """Fenêtre Windows de choix d'un dossier, ouverte dans un processus à part."""
+    p = subprocess.run(
+        [*commande_python("dialogue"), titre, depart],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=600,
+        creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0,
+        env={**os.environ, "PYTHONUTF8": "1"},
+    )
+    return p.stdout.strip() or None
+
+
+def dialogue(titre: str, depart: str) -> None:
+    import tkinter
+    from tkinter import filedialog
+
+    racine = tkinter.Tk()
+    racine.withdraw()
+    racine.attributes("-topmost", True)
+    choix = filedialog.askdirectory(parent=racine, title=titre, initialdir=depart or None, mustexist=False)
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(os.path.normpath(choix) if choix else "")
+
+
+CLE_DEMARRAGE = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def demarrage_auto(actif: bool | None = None) -> bool:
+    """Lit ou change le lancement de Tiroir à l'ouverture de la session (utilisateur seul)."""
+    if not WINDOWS:
+        return False
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, CLE_DEMARRAGE) as k:
+        if actif is True:
+            winreg.SetValueEx(k, "Tiroir", 0, winreg.REG_SZ, commande_service())
+        elif actif is False:
+            try:
+                winreg.DeleteValue(k, "Tiroir")
+            except FileNotFoundError:
+                pass
+        try:
+            winreg.QueryValueEx(k, "Tiroir")
+            return True
+        except FileNotFoundError:
+            return False
+
+
+def oublier_demarrage() -> None:
+    """Désinstallation : retire le lancement automatique, seulement s'il concerne ce programme."""
+    if not WINDOWS:
+        return
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLE_DEMARRAGE, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+            if os.path.normcase(winreg.QueryValueEx(k, "Tiroir")[0]) == os.path.normcase(commande_service()):
+                winreg.DeleteValue(k, "Tiroir")
+    except FileNotFoundError:
+        pass
+
+
+def webview2_present() -> bool:
+    """Le composant d'affichage de Microsoft. Livré avec Windows 11, parfois absent de Windows 10."""
+    if not WINDOWS:
+        return True
+    import winreg
+
+    client = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for ruche, base in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node"), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE"), (winreg.HKEY_CURRENT_USER, "Software")):
+        try:
+            with winreg.OpenKey(ruche, rf"{base}\{client}") as k:
+                if winreg.QueryValueEx(k, "pv")[0] not in ("", "0.0.0.0"):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def commande_service() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --role=service'
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    return f'"{pythonw}" "{racine() / "lancer.py"}" --role=service'

@@ -1,0 +1,112 @@
+export type TypeDoc = 'facture' | 'avoir' | 'devis' | 'courrier' | 'autre'
+export type Statut = 'attente' | 'lecture' | 'attente_ia' | 'ia' | 'verifier' | 'classe' | 'doublon' | 'erreur' | 'ignore'
+export type Suivi = 'a_payer' | 'payee' | 'en_attente' | 'accepte' | 'refuse'
+
+export interface Champs {
+  type: TypeDoc | null
+  date_document: string | null
+  emetteur: string | null
+  numero: string | null
+  objet: string | null
+  date_echeance: string | null
+  total_ht: number | null
+  tva: number | null
+  total_ttc: number | null
+  net_a_payer: number | null
+}
+export type NomChamp = keyof Champs
+
+export interface Doc extends Champs {
+  id: number
+  origine: string
+  source: 'dossier' | 'depot' | 'assistant' | 'e-mail'
+  statut: Statut
+  suivi: Suivi | null
+  methode: 'texte' | 'ocr' | 'facturx' | null
+  sortie: string | null
+  doublon_de: number | null
+  pages: number
+  apercus: number
+  duree_ms: number
+  avec_ia: number
+  recu: string
+  traite: string | null
+}
+
+export interface Segment { p: number; x: number; y: number; w: number; h: number; t: string }
+
+export interface DocComplet extends Doc {
+  segments: Segment[]
+  sources: Partial<Record<NomChamp, number[]>>
+  doutes: [NomChamp | '' | 'fichier', string][]
+  journal: { quand: string; action: string }[]
+  texte: string
+  original_present: boolean
+}
+
+export interface Modele {
+  elements: string[]
+  separateur: string
+  espaces: string
+  format_date: string
+  dossiers: string[]
+}
+export interface Frequence { mode: 'continu' | 'heure' | 'jour' | 'semaine' | 'manuel'; heure: string; jour: number }
+
+export interface Reglages {
+  pret: boolean
+  entree: string
+  sortie: string
+  frequence: Frequence
+  modele: Modele
+  mes_noms: string[]
+  ia: { connectee: boolean; moteur: string; modele: string; usage: 'econome' | 'toujours'; repos: number; carte_graphique: boolean }
+  coeurs: number
+  alerte_jours: number
+  theme: 'auto' | 'clair' | 'sombre'
+}
+
+export interface Etat {
+  version: string
+  pret: boolean
+  reglages: Reglages
+  compte: { verifier: number; classe: number; doublon: number; file: number }
+  en_cours: { id: number; origine: string; statut: Statut; source: string }[]
+  ia: { etat: 'deconnectee' | 'veille' | 'chargement' | 'prete' | 'travail'; modele: string; moteur: string; memoire: number; vitesse: number }
+  modeles_dossier: string
+  prochain: string | null
+  message: string
+  memoire: { totale: number; libre: number; service: number; lecture: number; ia: number }
+  coeurs: { utilises: number; conseilles: number; total: number }
+  nuage: { entree: string; sortie: string }
+  proposes: { entree: string; sortie: string }
+  echeances: Doc[]
+}
+
+export interface ModeleIa { moteur: string; modele: string; nom: string; taille: number; avis: 'adapte' | 'juste' | 'lourd' }
+
+export interface Tableau {
+  du: string
+  au: string
+  documents: number
+  classes: number
+  sans_ia: number
+  automatiques: number
+  depenses: number
+  factures: number
+  a_payer: { n: number; montant: number; retard_n: number; retard: number }
+  mois: { mois: string; montant: number }[]
+  fournisseurs: { nom: string; montant: number; n: number }[]
+  autres_fournisseurs: { n: number; montant: number }
+  types: { type: TypeDoc; n: number }[]
+  echeances: Doc[]
+  devis: Doc[]
+}
+
+export interface Message {
+  id: number
+  role: 'user' | 'assistant'
+  contenu: string
+  documents: Doc[]
+  methode?: 'calcul' | 'recherche' | 'ia'
+}

@@ -1,0 +1,278 @@
+; Installateur de Tiroir. Construit par construire.ps1, qui fournit VERSION, SOURCE et SORTIE.
+;
+; Principes :
+; - installation pour l'utilisateur seul, donc sans mot de passe administrateur ;
+; - la mise à jour se fait par-dessus : l'ancienne version n'est effacée qu'une fois la nouvelle en place ;
+; - les données (%LOCALAPPDATA%\Tiroir) ne sont touchées que si l'utilisateur le demande en désinstallant ;
+; - les documents rangés ne sont jamais touchés.
+;
+; Sans fenêtre : /S, et /D=dossier en dernier. Désinstallation : /S, et /DONNEES pour effacer aussi les réglages.
+
+Unicode true
+!ifdef RAPIDE ; pour les essais
+  SetCompress off
+!else
+  SetCompressor /SOLID lzma
+  SetCompressorDictSize 64
+!endif
+ManifestDPIAware true
+ManifestSupportedOS Win10
+RequestExecutionLevel user
+AllowSkipFiles off
+BrandingText "Tiroir ${VERSION}"
+
+!include MUI2.nsh
+!include LogicLib.nsh
+!include WinVer.nsh
+!include x64.nsh
+!include WordFunc.nsh
+!include FileFunc.nsh
+!include nsDialogs.nsh
+
+!define FICHE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tiroir"
+!define DEMARRAGE "Software\Microsoft\Windows\CurrentVersion\Run"
+
+Name "Tiroir"
+OutFile "${SORTIE}"
+InstallDir "$LOCALAPPDATA\Programs\Tiroir"
+InstallDirRegKey HKCU "${FICHE}" "InstallLocation"
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=1036 "ProductName" "Tiroir"
+VIAddVersionKey /LANG=1036 "FileDescription" "Installation de Tiroir"
+VIAddVersionKey /LANG=1036 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1036 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1036 "LegalCopyright" ""
+
+Var Installee ; version déjà présente, vide si c'est une première installation
+Var Titre
+Var Texte
+Var Effacer
+Var CaseEffacer
+
+; ---------------------------------------------------------------- pages
+
+!define MUI_ICON "..\tiroir\icone.ico"
+!define MUI_UNICON "..\tiroir\icone.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "images\laterale.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "images\laterale.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "images\entete.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "images\entete.bmp"
+!define MUI_ABORTWARNING
+
+!define MUI_WELCOMEPAGE_TITLE "$Titre"
+!define MUI_WELCOMEPAGE_TEXT "$Texte"
+!insertmacro MUI_PAGE_WELCOME
+
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PasserSiMiseAJour
+!insertmacro MUI_PAGE_DIRECTORY
+
+!insertmacro MUI_PAGE_INSTFILES
+
+!define MUI_FINISHPAGE_TITLE "Tiroir est prêt"
+!define MUI_FINISHPAGE_TEXT "Vous le retrouverez dans le menu Démarrer."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Tiroir.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Ouvrir Tiroir"
+!define MUI_FINISHPAGE_SHOWREADME ""
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Ajouter une icône sur le Bureau"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION IconeBureau
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinMiseAJour
+!insertmacro MUI_PAGE_FINISH
+
+UninstPage custom un.PageConfirmer un.LireConfirmer
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "French"
+
+; ---------------------------------------------------------------- installation
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+    MessageBox MB_ICONSTOP "Tiroir demande Windows 10 ou 11, en 64 bits." /SD IDOK
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+
+  ReadRegStr $Installee HKCU "${FICHE}" "DisplayVersion"
+  ReadRegStr $0 HKCU "${FICHE}" "InstallLocation"
+  ${IfNot} ${FileExists} "$0\Tiroir.exe"
+    StrCpy $Installee ""
+  ${EndIf}
+
+  ${If} $Installee == ""
+    StrCpy $Titre "Installer Tiroir"
+    StrCpy $Texte "Tiroir lit vos courriers, devis et factures, leur donne un nom clair et range une copie au bon endroit.$\r$\n$\r$\nTout se passe sur cet ordinateur : aucun document n'est envoyé en ligne.$\r$\n$\r$\nL'installation ne demande ni Internet ni mot de passe administrateur."
+  ${Else}
+    ${VersionCompare} "$Installee" "${VERSION}" $1
+    ${If} $1 == 1
+      MessageBox MB_ICONINFORMATION "Une version plus récente de Tiroir ($Installee) est déjà installée. Ce fichier contient la version ${VERSION} : rien n'a été changé." /SD IDOK
+      SetErrorLevel 2
+      Quit
+    ${ElseIf} $1 == 0
+      StrCpy $Titre "Réparer Tiroir"
+      StrCpy $Texte "Tiroir ${VERSION} est déjà installé. Continuer remet en place les fichiers de l'application."
+    ${Else}
+      StrCpy $Titre "Mettre à jour Tiroir"
+      StrCpy $Texte "Tiroir passera de la version $Installee à la version ${VERSION}."
+    ${EndIf}
+    StrCpy $Texte "$Texte$\r$\n$\r$\nVos réglages, votre historique et vos documents sont conservés. Si Tiroir est ouvert, il sera fermé pendant l'opération."
+  ${EndIf}
+FunctionEnd
+
+Function PasserSiMiseAJour
+  ${If} $Installee != ""
+    Abort ; une mise à jour garde le même dossier
+  ${EndIf}
+FunctionEnd
+
+Function FinMiseAJour
+  ${If} $Installee != ""
+    SendMessage $mui.FinishPage.ShowReadme ${BM_SETCHECK} ${BST_UNCHECKED} 0
+    ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}
+  ${EndIf}
+FunctionEnd
+
+Function IconeBureau
+  CreateShortcut "$DESKTOP\Tiroir.lnk" "$INSTDIR\Tiroir.exe"
+FunctionEnd
+
+; Met de côté un élément de l'ancienne version. Échoue s'il est encore utilisé, avant d'avoir rien abîmé.
+!macro MettreDeCote NOM
+  ${If} ${FileExists} "$INSTDIR\${NOM}"
+    ClearErrors
+    Rename "$INSTDIR\${NOM}" "$INSTDIR\ancienne-version\${NOM}"
+    ${If} ${Errors}
+      StrCpy $1 "${NOM}"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Remet l'ancienne version en place si la nouvelle n'a pas pu être copiée.
+!macro Remettre NOM
+  ${If} ${FileExists} "$INSTDIR\ancienne-version\${NOM}"
+    RMDir /r "$INSTDIR\${NOM}"
+    Delete "$INSTDIR\${NOM}"
+    Rename "$INSTDIR\ancienne-version\${NOM}" "$INSTDIR\${NOM}"
+  ${EndIf}
+!macroend
+
+Function Restaurer
+  !insertmacro Remettre "_internal"
+  !insertmacro Remettre "moteur"
+  !insertmacro Remettre "Tiroir.exe"
+  RMDir "$INSTDIR\ancienne-version"
+FunctionEnd
+
+Section "Tiroir"
+  SetOutPath "$INSTDIR"
+  Call Restaurer ; une mise à jour précédente a pu être coupée
+
+  ${If} ${FileExists} "$INSTDIR\Tiroir.exe"
+    DetailPrint "Fermeture de Tiroir..."
+    ExecWait '"$INSTDIR\Tiroir.exe" --role=quitter'
+  ${EndIf}
+
+  deCote:
+  StrCpy $1 ""
+  CreateDirectory "$INSTDIR\ancienne-version"
+  !insertmacro MettreDeCote "Tiroir.exe"
+  !insertmacro MettreDeCote "_internal"
+  !insertmacro MettreDeCote "moteur"
+  ${If} $1 != ""
+    Call Restaurer
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Tiroir est encore utilisé. Fermez-le, puis réessayez." /SD IDCANCEL IDRETRY deCote
+    SetErrorLevel 4
+    Abort "Installation annulée. Rien n'a été changé."
+  ${EndIf}
+
+  SetOutPath "$INSTDIR"
+  File /r "${SOURCE}\*.*"
+  RMDir /r "$INSTDIR\ancienne-version"
+
+  WriteUninstaller "$INSTDIR\Désinstaller Tiroir.exe"
+  CreateShortcut "$SMPROGRAMS\Tiroir.lnk" "$INSTDIR\Tiroir.exe"
+
+  ; fiche dans Paramètres > Applications
+  WriteRegStr HKCU "${FICHE}" "DisplayName" "Tiroir"
+  WriteRegStr HKCU "${FICHE}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${FICHE}" "Publisher" "Tiroir"
+  WriteRegStr HKCU "${FICHE}" "DisplayIcon" "$INSTDIR\Tiroir.exe"
+  WriteRegStr HKCU "${FICHE}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${FICHE}" "UninstallString" '"$INSTDIR\Désinstaller Tiroir.exe"'
+  WriteRegStr HKCU "${FICHE}" "QuietUninstallString" '"$INSTDIR\Désinstaller Tiroir.exe" /S'
+  WriteRegDWORD HKCU "${FICHE}" "NoModify" 1
+  WriteRegDWORD HKCU "${FICHE}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  IntFmt $0 "0x%08X" $0
+  WriteRegDWORD HKCU "${FICHE}" "EstimatedSize" "$0"
+
+  ; Tiroir démarrait avec Windows : il reprend son travail sans attendre la prochaine session
+  ReadRegStr $0 HKCU "${DEMARRAGE}" "Tiroir"
+  ${If} $0 == '"$INSTDIR\Tiroir.exe" --role=service'
+    Exec $0
+  ${EndIf}
+SectionEnd
+
+Function .onInstFailed
+  Call Restaurer
+FunctionEnd
+
+; ---------------------------------------------------------------- désinstallation
+
+Function un.onInit
+  StrCpy $Effacer 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/DONNEES" $1
+  ${IfNot} ${Errors}
+    StrCpy $Effacer 1
+  ${EndIf}
+FunctionEnd
+
+Function un.PageConfirmer
+  !insertmacro MUI_HEADER_TEXT "Désinstaller Tiroir" "Vos documents restent à leur place."
+  nsDialogs::Create 1018
+  Pop $0
+  ${NSD_CreateLabel} 0 0 100% 36u "L'application va être retirée de cet ordinateur. Les documents rangés et vos originaux ne seront pas touchés."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 46u 100% 12u "Effacer aussi mes réglages, l'historique et les modèles d'IA"
+  Pop $CaseEffacer
+  ${If} $Effacer == 1
+    ${NSD_Check} $CaseEffacer
+  ${EndIf}
+  ${NSD_CreateLabel} 12u 60u 95% 24u "Laissez décoché si vous comptez réinstaller Tiroir : vous le retrouverez comme avant."
+  Pop $0
+  GetDlgItem $0 $HWNDPARENT 1
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Désinstaller"
+  nsDialogs::Show
+FunctionEnd
+
+Function un.LireConfirmer
+  ${NSD_GetState} $CaseEffacer $Effacer
+FunctionEnd
+
+Section "Uninstall"
+  DetailPrint "Fermeture de Tiroir..."
+  ExecWait '"$INSTDIR\Tiroir.exe" --role=quitter --desinstaller'
+
+  ; seulement ce que l'installateur a posé : le dossier choisi peut contenir autre chose
+  Delete "$INSTDIR\Tiroir.exe"
+  Delete "$INSTDIR\LICENCES.txt"
+  RMDir /r "$INSTDIR\_internal"
+  RMDir /r "$INSTDIR\moteur"
+  RMDir /r "$INSTDIR\ancienne-version"
+  Delete "$INSTDIR\Désinstaller Tiroir.exe"
+  RMDir "$INSTDIR"
+
+  Delete "$SMPROGRAMS\Tiroir.lnk"
+  Delete "$DESKTOP\Tiroir.lnk"
+  DeleteRegKey HKCU "${FICHE}"
+
+  ${If} $Effacer == 1
+    DetailPrint "Effacement des réglages..."
+    RMDir /r "$LOCALAPPDATA\Tiroir"
+  ${EndIf}
+SectionEnd

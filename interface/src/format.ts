@@ -1,0 +1,68 @@
+import type { Statut, Suivi, TypeDoc } from './types'
+
+const EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
+const EUROS_RONDS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+
+export const euros = (v: number | null | undefined) => (v == null ? '–' : EUROS.format(v))
+export const eurosRonds = (v: number) => EUROS_RONDS.format(v)
+
+/** « 2026-12-04 » → Date locale, sans décalage de fuseau. */
+export const enDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : iso)
+
+export function dateCourte(iso: string | null | undefined): string {
+  return iso ? enDate(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Sans date'
+}
+
+export function mois(iso: string, long = false): string {
+  return enDate(`${iso.slice(0, 7)}-01`).toLocaleDateString('fr-FR', long ? { month: 'long', year: 'numeric' } : { month: 'short' }).replace('.', '')
+}
+
+export function joursAvant(iso: string, maintenant = new Date()): number {
+  const j = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate())
+  return Math.round((enDate(iso).getTime() - j.getTime()) / 86_400_000)
+}
+
+export function echeance(iso: string, maintenant = new Date()): string {
+  const n = joursAvant(iso, maintenant)
+  if (n < -1) return `En retard de ${-n} jours`
+  if (n === -1) return 'En retard d’un jour'
+  if (n === 0) return 'Aujourd’hui'
+  if (n === 1) return 'Demain'
+  return `Dans ${n} jours`
+}
+
+export function passage(iso: string | null, maintenant = new Date()): string {
+  if (!iso) return 'Seulement à votre demande'
+  const d = new Date(iso)
+  if (d <= maintenant) return 'Dans un instant'
+  const heure = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+  const n = joursAvant(iso.slice(0, 10), maintenant)
+  if (n === 0) return `Aujourd’hui à ${heure}`
+  if (n === 1) return `Demain à ${heure}`
+  return `${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${heure}`
+}
+
+export function taille(octets: number): string {
+  if (octets >= 1024 ** 3) return `${(octets / 1024 ** 3).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`
+  return `${Math.round(octets / 1024 ** 2)} Mo`
+}
+
+/** Accepte « 1 240,50 », « 1240.5 », « 1.240,50 € ». */
+export function lireMontant(t: string): number | null {
+  const c = t.replace(/[^\d.,-]/g, '')
+  const m = /^(-?)([\d.,]*?)(?:[.,](\d{1,2}))?$/.exec(c)
+  if (!m || !(m[2] || m[3])) return null
+  return Number(`${m[1]}${m[2]!.replace(/\D/g, '') || '0'}.${m[3] ?? '0'}`)
+}
+
+export const pluriel = (n: number, un: string, plusieurs = `${un}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? plusieurs : un}`
+
+export const nomFichier = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin
+
+export const TYPES: Record<TypeDoc, string> = { facture: 'Facture', avoir: 'Avoir', devis: 'Devis', courrier: 'Courrier', autre: 'Autre' }
+export const TYPES_PLURIEL: Record<TypeDoc, string> = { facture: 'Factures', avoir: 'Avoirs', devis: 'Devis', courrier: 'Courriers', autre: 'Autres' }
+export const SUIVIS: Record<Suivi, string> = { a_payer: 'À payer', payee: 'Payée', en_attente: 'En attente', accepte: 'Accepté', refuse: 'Refusé' }
+export const STATUTS: Record<Statut, string> = {
+  attente: 'En file d’attente', lecture: 'Lecture', attente_ia: 'Attend l’IA', ia: 'Lecture par l’IA',
+  verifier: 'À vérifier', classe: 'Rangé', doublon: 'En double', erreur: 'Illisible', ignore: 'Mis de côté',
+}

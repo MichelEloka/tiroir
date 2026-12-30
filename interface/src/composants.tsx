@@ -1,0 +1,120 @@
+import { FileText, Mail, PenLine, Receipt, Undo2, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { aller } from './contexte'
+import { dateCourte, euros, nomFichier, STATUTS, TYPES } from './format'
+import type { Doc, Statut, TypeDoc } from './types'
+
+export function Bouton({ genre = 'simple', icone: Icone, children, className = '', ...reste }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { genre?: 'principal' | 'simple' | 'discret' | 'danger'; icone?: LucideIcon }) {
+  return (
+    <button type="button" className={`bouton ${genre} ${children ? '' : 'seul'} ${className}`} {...reste}>
+      {Icone && <Icone size={17} strokeWidth={2} aria-hidden />}
+      {children}
+    </button>
+  )
+}
+
+export function Interrupteur({ actif, changer, nom, disabled }: { actif: boolean; changer: (v: boolean) => void; nom: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={actif} aria-label={nom} disabled={disabled} className="interrupteur" onClick={() => changer(!actif)}>
+      <span />
+    </button>
+  )
+}
+
+export function Choix<T extends string>({ valeur, options, changer, nom }: { valeur: T; options: [T, string][]; changer: (v: T) => void; nom: string }) {
+  return (
+    <div className="choix" role="radiogroup" aria-label={nom}>
+      {options.map(([v, texte]) => (
+        <button key={v} type="button" role="radio" aria-checked={v === valeur} onClick={() => changer(v)}>{texte}</button>
+      ))}
+    </div>
+  )
+}
+
+const ICONES: Record<TypeDoc, LucideIcon> = { facture: Receipt, avoir: Undo2, devis: PenLine, courrier: Mail, autre: FileText }
+export function IconeType({ type, taille = 18 }: { type: TypeDoc | null; taille?: number }) {
+  const I = ICONES[type ?? 'autre']
+  return <span className={`icone-type t-${type ?? 'autre'}`}><I size={taille} aria-hidden /></span>
+}
+
+export function Pastille({ statut }: { statut: Statut }) {
+  return <span className={`pastille s-${statut}`}>{STATUTS[statut]}</span>
+}
+
+export const titreDoc = (d: Doc) => d.emetteur ?? d.origine
+export const detailDoc = (d: Doc) => [TYPES[d.type ?? 'autre'], d.numero, d.objet].filter(Boolean).join(' · ')
+
+/** Ligne de document réutilisée partout : accueil, assistant, échéances. */
+export function LigneDoc({ doc, droite, nom }: { doc: Doc; droite?: ReactNode; nom?: boolean }) {
+  return (
+    <button type="button" className="ligne-doc" onClick={() => aller(`/document/${doc.id}`)}>
+      <IconeType type={doc.type} />
+      <span className="ligne-doc-texte">
+        {nom && doc.sortie ? (
+          <>
+            <strong>{nomFichier(doc.sortie)}</strong>
+            <small>{doc.origine}</small>
+          </>
+        ) : (
+          <>
+            <strong>{titreDoc(doc)}</strong>
+            <small>{detailDoc(doc)}{doc.date_document && `, ${dateCourte(doc.date_document)}`}</small>
+          </>
+        )}
+      </span>
+      {droite ?? (doc.total_ttc != null && <span className="montant">{euros(doc.total_ttc)}</span>)}
+    </button>
+  )
+}
+
+export function Vide({ titre, children }: { titre: string; children?: ReactNode }) {
+  return (
+    <div className="vide">
+      <DessinTiroir />
+      <h3>{titre}</h3>
+      {children}
+    </div>
+  )
+}
+
+export function DessinTiroir({ ouvert }: { ouvert?: boolean }) {
+  return (
+    <span className={`dessin ${ouvert ? 'ouvert' : ''}`} aria-hidden>
+      <i /><i /><i />
+      <b />
+    </span>
+  )
+}
+
+export function Page({ titre, sous, actions, children, large }: { titre: string; sous?: ReactNode; actions?: ReactNode; children: ReactNode; large?: boolean }) {
+  useEffect(() => {
+    document.title = `${titre} – Tiroir`
+  }, [titre])
+  return (
+    <main className={`page ${large ? 'large' : ''}`}>
+      <header className="page-tete">
+        <div>
+          <h1>{titre}</h1>
+          {sous && <p>{sous}</p>}
+        </div>
+        {actions && <div className="actions">{actions}</div>}
+      </header>
+      {children}
+    </main>
+  )
+}
+
+/** Largeur réelle d'un élément, pour dessiner les graphiques à l'échelle. */
+export function useLargeur<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [l, setL] = useState(0)
+  useEffect(() => {
+    const e = ref.current
+    if (!e) return
+    const o = new ResizeObserver(([x]) => setL(x!.contentRect.width))
+    o.observe(e)
+    return () => o.disconnect()
+  }, [])
+  return [ref, l] as const
+}

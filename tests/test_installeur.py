@@ -1,0 +1,145 @@
+"""Vie complète de la version installée : installation, mise à jour, désinstallation.
+
+Cet essai installe vraiment Tiroir pour l'utilisateur courant, puis le retire. Il ne tourne que si on le demande :
+  $env:TIROIR_INSTALLEUR = "installeur\\Tiroir-Installation-0.1.0.exe"; pytest tests\\test_installeur.py
+et refuse de toucher à un Tiroir déjà installé ou déjà utilisé.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+import winreg
+from pathlib import Path
+
+import psutil
+import pytest
+from navigateur import RACINE
+from test_reel import api, attendre
+
+INSTALLEUR = os.environ.get("TIROIR_INSTALLEUR")
+FICHE = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tiroir"
+DEMARRAGE = r"Software\Microsoft\Windows\CurrentVersion\Run"
+DONNEES = Path(os.environ.get("LOCALAPPDATA", ".")) / "Tiroir"
+MENU = Path(os.environ.get("APPDATA", ".")) / "Microsoft/Windows/Start Menu/Programs/Tiroir.lnk"
+# comme chez le client : ni Python ni outils dans le PATH
+PROPRE = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "TIROIR", "VIRTUAL"))} | {"PATH": rf"{os.environ.get('SystemRoot')}\System32"}
+
+pytestmark = pytest.mark.skipif(not INSTALLEUR, reason="TIROIR_INSTALLEUR n'est pas défini")
+
+
+def registre(cle, nom):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, cle) as k:
+            return winreg.QueryValueEx(k, nom)[0]
+    except FileNotFoundError:
+        return None
+
+
+def installer(fichier, dossier=None):
+    return subprocess.run(f'"{fichier}" /S' + (f" /D={dossier}" if dossier else ""), env=PROPRE, timeout=100).returncode
+
+
+def autre_version(version, sortie):
+    """Même contenu sous un autre numéro, sans compression pour aller vite."""
+    ici = RACINE / "installeur"
+    subprocess.run([ici / "construction/nsis/nsis-3.13/makensis.exe", "/V1", "/INPUTCHARSET", "UTF8", "/DRAPIDE", f"/DVERSION={version}",
+                    f"/DSOURCE={ici / 'construction/Tiroir'}", f"/DSORTIE={sortie}", ici / "tiroir.nsi"], check=True, timeout=100)
+    return sortie
+
+
+def infos():
+    return json.loads((DONNEES / "service.json").read_text("utf-8"))
+
+
+def lancer_service(exe):
+    subprocess.Popen([exe, "--role=service"], env=PROPRE)
+    attendre(lambda: (DONNEES / "service.json").exists() and (DONNEES / "service.json").read_text().endswith("}"), 20)
+    return infos()
+
+
+def test_installer_mettre_a_jour_desinstaller(tmp_path):
+    assert registre(FICHE, "DisplayVersion") is None and not DONNEES.exists() and registre(DEMARRAGE, "Tiroir") is None, "Tiroir est déjà utilisé sur ce PC"
+    actuelle = re.search(r"(\d+\.\d+\.\d+)", Path(INSTALLEUR).name)[1]
+    dossier = tmp_path / "Dossier été" / "Tiroir"
+    exe, entree, sortie = dossier / "Tiroir.exe", tmp_path / "entrée", tmp_path / "sortie"
+    entree.mkdir()
+    try:
+        # première installation
+        assert installer(Path(INSTALLEUR).resolve(), dossier) == 0
+        assert exe.exists() and (dossier / "LICENCES.txt").exists() and MENU.exists() and registre(FICHE, "DisplayVersion") == actuelle
+        (dossier / "notes personnelles.txt").write_text("à garder")
+
+        # utilisation
+        i = lancer_service(exe)
+        shutil.copy(RACINE / "exemples/scan_0021.jpg", entree)
+        os.utime(entree / "scan_0021.jpg", (time.time() - 60,) * 2)
+        api(i, "PUT", "/api/reglages", dict(entree=str(entree), sortie=str(sortie), frequence=dict(mode="jour", heure="20:00", jour=0), pret=True))
+        api(i, "POST", "/api/analyser", {})
+        attendre(lambda: api(i, "GET", "/api/etat")["compte"]["classe"] == 1)
+        assert api(i, "POST", "/api/demarrage", {"actif": True})["actif"]
+        range_ = [f for f in sortie.rglob("*") if f.is_file()]
+        assert len(range_) == 1
+
+        # mise à jour pendant que Tiroir tourne : il est fermé, remplacé, puis relancé
+        suivante = autre_version("9.0.0", tmp_path / "suivante.exe")
+        ancien = psutil.Process(i["pid"])
+        assert installer(suivante) == 0
+        assert not ancien.is_running() and registre(FICHE, "DisplayVersion") == "9.0.0" and registre(FICHE, "InstallLocation") == str(dossier)
+        i = attendre(lambda: (DONNEES / "service.json").exists() and infos(), 20)
+        assert i["pid"] != ancien.pid and Path(psutil.Process(i["pid"]).exe()) == exe
+        assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1, "l'historique doit survivre à la mise à jour"
+        assert not (dossier / "ancienne-version").exists()
+
+        # retour en arrière refusé
+        assert installer(Path(INSTALLEUR).resolve()) == 2 and registre(FICHE, "DisplayVersion") == "9.0.0"
+
+        # fichier bloqué par un autre programme : rien n'est changé et Tiroir marche encore
+        with open(dossier / "_internal/tiroir/icone.ico", "rb"):
+            assert installer(autre_version("9.1.0", tmp_path / "bloquee.exe")) == 4
+        assert registre(FICHE, "DisplayVersion") == "9.0.0" and not (dossier / "ancienne-version").exists()
+        (DONNEES / "service.json").unlink(missing_ok=True)
+        i = lancer_service(exe)
+        assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1
+
+        # mise à jour coupée en plein milieu : la suivante répare
+        subprocess.run([exe, "--role=quitter"], env=PROPRE, timeout=30)
+        (dossier / "ancienne-version").mkdir()
+        (dossier / "_internal").rename(dossier / "ancienne-version/_internal")
+        (dossier / "_internal").mkdir()
+        assert installer(suivante) == 0 and (dossier / "_internal/tiroir/web/index.html").exists() and not (dossier / "ancienne-version").exists()
+
+        # désinstallation : l'application part, le reste demeure
+        i = attendre(lambda: (DONNEES / "service.json").exists() and infos(), 20)
+        service = psutil.Process(i["pid"])
+        subprocess.run([dossier / "Désinstaller Tiroir.exe", "/S"], env=PROPRE, timeout=60)
+        attendre(lambda: registre(FICHE, "DisplayVersion") is None and not exe.exists() and not (dossier / "Désinstaller Tiroir.exe").exists(), 30)
+        assert not service.is_running() and not MENU.exists() and registre(DEMARRAGE, "Tiroir") is None
+        assert [f.name for f in dossier.iterdir()] == ["notes personnelles.txt"]
+        assert (DONNEES / "tiroir.db").exists() and range_[0].exists() and (entree / "scan_0021.jpg").exists()
+
+        # réinstaller retrouve tout, puis désinstaller en effaçant les réglages
+        assert installer(suivante, dossier) == 0
+        i = lancer_service(exe)
+        assert attendre(lambda: api(i, "GET", "/api/etat"))["compte"]["classe"] == 1
+        subprocess.run([dossier / "Désinstaller Tiroir.exe", "/S", "/DONNEES"], env=PROPRE, timeout=60)
+        attendre(lambda: not DONNEES.exists() and registre(FICHE, "DisplayVersion") is None, 30)
+        assert range_[0].exists() and (entree / "scan_0021.jpg").exists(), "les documents ne sont jamais effacés"
+    finally:
+        for p in psutil.process_iter(["exe"]):
+            if p.info["exe"] and Path(p.info["exe"]).is_relative_to(tmp_path):
+                p.kill()
+        time.sleep(0.5)
+        for cle, nom in ((FICHE, None), (DEMARRAGE, "Tiroir")):
+            try:
+                if nom is None:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, cle)
+                elif str(tmp_path) in (registre(cle, nom) or ""):
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, cle, 0, winreg.KEY_WRITE) as k:
+                        winreg.DeleteValue(k, nom)
+            except FileNotFoundError:
+                pass
+        MENU.unlink(missing_ok=True)
+        shutil.rmtree(DONNEES, ignore_errors=True)  # créé par cet essai, vérifié au départ

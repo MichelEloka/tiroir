@@ -1,0 +1,13 @@
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+*.log
+
+# moteur et modèles d'IA : téléchargés par scripts/installer-moteur.ps1
+/moteur/
+/modeles/
+
+# fabrication de l'installateur, publié dans les versions GitHub
+/installeur/construction/
+/installeur/*.exe

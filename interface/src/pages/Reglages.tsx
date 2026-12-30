@@ -1,0 +1,172 @@
+import { Cpu, FolderOpen, MemoryStick, Power, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { api, envoyer, lire, useLecture } from '../api'
+import { Bouton, Choix, Interrupteur, Page } from '../composants'
+import { aller, useTiroir } from '../contexte'
+import { taille } from '../format'
+import { ConstructeurNom } from '../NomFichier'
+import { ChoixDossier, ChoixFrequence } from '../reglagesCommuns'
+import type { ModeleIa, Reglages as R } from '../types'
+
+type Onglet = 'dossiers' | 'nom' | 'ia' | 'ordinateur'
+const ONGLETS: [Onglet, string][] = [['dossiers', 'Dossiers et fréquence'], ['nom', 'Nom des fichiers'], ['ia', 'IA locale'], ['ordinateur', 'Cet ordinateur']]
+
+export function Reglages({ onglet }: { onglet: string }) {
+  const { etat, relire, tenter } = useTiroir()
+  const r = etat.reglages
+  const changer = async (corps: Partial<{ [K in keyof R]: K extends 'ia' ? Partial<R['ia']> : R[K] }>, message?: string) => {
+    await tenter(() => api('PUT', '/api/reglages', corps), message)
+    await relire()
+  }
+  return (
+    <Page titre="Réglages">
+      <div className="onglets-papier" role="tablist" aria-label="Réglages">
+        {ONGLETS.map(([c, n]) => <button key={c} type="button" role="tab" aria-selected={onglet === c} onClick={() => aller(`/reglages/${c}`)}>{n}</button>)}
+      </div>
+      {onglet === 'dossiers' && (
+        <div className="reglages">
+          <ChoixDossier nom="Dossier d’entrée" aide="Tiroir y prend les nouveaux documents, sous-dossiers compris." valeur={r.entree} nuage={etat.nuage.entree} changer={(entree) => changer({ entree }, 'Dossier d’entrée enregistré.')} />
+          <ChoixDossier nom="Dossier de sortie" aide="Il reçoit les copies renommées. Les documents déjà rangés restent où ils sont." valeur={r.sortie} nuage={etat.nuage.sortie} changer={(sortie) => changer({ sortie }, 'Dossier de sortie enregistré.')} />
+          <section><h2>Fréquence d’analyse</h2><ChoixFrequence valeur={r.frequence} changer={(frequence) => changer({ frequence })} /></section>
+          <Alertes valeur={r.alerte_jours} changer={(alerte_jours) => changer({ alerte_jours })} />
+          <MesNoms noms={r.mes_noms} changer={(mes_noms) => changer({ mes_noms })} />
+        </div>
+      )}
+      {onglet === 'nom' && (
+        <div className="reglages">
+          <ConstructeurNom modele={r.modele} changer={(modele) => changer({ modele })} />
+          <p className="discret">Le nouveau modèle sert aux prochains documents. Ceux déjà rangés gardent leur nom.</p>
+        </div>
+      )}
+      {onglet === 'ia' && <IaLocale changer={changer} />}
+      {onglet === 'ordinateur' && <Ordinateur changer={changer} />}
+    </Page>
+  )
+}
+
+function Alertes({ valeur, changer }: { valeur: number; changer: (n: number) => void }) {
+  return (
+    <section>
+      <h2>Alerte avant échéance</h2>
+      <Choix nom="Alerte avant échéance" valeur={String(valeur)} changer={(v) => changer(Number(v))} options={[['3', '3 jours'], ['7', '7 jours'], ['15', '15 jours'], ['30', '30 jours']]} />
+    </section>
+  )
+}
+
+function MesNoms({ noms, changer }: { noms: string[]; changer: (n: string[]) => void }) {
+  const [texte, setTexte] = useState('')
+  return (
+    <section>
+      <h2>Vos noms</h2>
+      <p className="discret">Votre nom ou celui de votre société, tel qu’il figure sur les documents reçus. Tiroir ne le prendra jamais pour l’expéditeur.</p>
+      <form className="rangee" onSubmit={(e) => {
+        e.preventDefault()
+        if (texte.trim()) changer([...noms, texte.trim()])
+        setTexte('')
+      }}>
+        {noms.map((n) => <span key={n} className="jeton">{n}<button type="button" aria-label={`Retirer ${n}`} onClick={() => changer(noms.filter((x) => x !== n))}><X size={14} /></button></span>)}
+        <input aria-label="Ajouter un nom" placeholder="Ajouter un nom" value={texte} onChange={(e) => setTexte(e.target.value)} />
+        <button type="submit" className="bouton simple" disabled={!texte.trim()}>Ajouter</button>
+      </form>
+    </section>
+  )
+}
+
+const AVIS = { adapte: 'Adapté à cet ordinateur', juste: 'Possible, mais lent', lourd: 'Trop lourd pour cet ordinateur' }
+
+function IaLocale({ changer }: { changer: (c: { ia: Partial<R['ia']> }) => Promise<void> }) {
+  const { etat, relire, tenter } = useTiroir()
+  const { ia } = etat.reglages
+  const { valeur: modeles, relire: chercher } = useLecture<ModeleIa[]>('/api/ia/modeles', 0)
+  const connecter = async (m: ModeleIa) => {
+    await tenter(() => envoyer('/api/ia/connecter', { moteur: m.moteur, modele: m.modele }), 'IA connectée.')
+    await relire()
+  }
+  const deconnecter = async () => {
+    await tenter(() => envoyer('/api/ia/deconnecter'), 'IA déconnectée. Sa mémoire est libérée.')
+    await relire()
+  }
+  return (
+    <div className="reglages">
+      <p>Tiroir lit la plupart des documents avec des règles simples, sans IA. L’IA locale aide pour les cas difficiles et pour les questions ouvertes. Elle fonctionne sur cet ordinateur, sans Internet et sans abonnement.</p>
+      <section>
+        <h2>Modèles sur cet ordinateur</h2>
+        <ul className="modeles">
+          {modeles?.map((m) => {
+            const actif = ia.connectee && ia.modele === m.modele && ia.moteur === m.moteur
+            return (
+              <li key={m.moteur + m.modele} className={actif ? 'actif' : ''}>
+                <div>
+                  <strong>{m.nom}</strong>
+                  <small>{taille(m.taille)}, {m.moteur === 'ollama' ? 'via Ollama' : 'moteur intégré'}. <span className={`avis-${m.avis}`}>{AVIS[m.avis]}</span></small>
+                </div>
+                {actif ? <Bouton genre="danger" onClick={deconnecter}>Déconnecter</Bouton> : <Bouton onClick={() => connecter(m)}>Connecter</Bouton>}
+              </li>
+            )
+          })}
+          {modeles?.length === 0 && <li className="discret">Aucun modèle trouvé. Copiez un fichier .gguf dans le dossier des modèles, puis cherchez à nouveau.</li>}
+        </ul>
+        <div className="rangee">
+          <Bouton icone={FolderOpen} onClick={() => tenter(() => envoyer('/api/ouvrir-dossier', { lieu: 'modeles' }))}>Dossier des modèles</Bouton>
+          <Bouton genre="discret" onClick={() => void chercher()}>Chercher à nouveau</Bouton>
+        </div>
+      </section>
+      <section>
+        <h2>Quand l’utiliser ?</h2>
+        <Choix nom="Usage de l’IA" valeur={ia.usage} changer={(usage) => changer({ ia: { usage } })} options={[['econome', 'Seulement en cas de doute'], ['toujours', 'Pour chaque document']]} />
+        <p className="discret">{ia.usage === 'econome' ? 'Conseillé : l’IA ne répond que sur les informations manquantes, puis libère la mémoire.' : 'Plus lent : l’IA relit tout, même les documents déjà clairs.'}</p>
+      </section>
+      <section>
+        <h2>Libérer la mémoire après</h2>
+        <Choix nom="Mise en veille" valeur={String(ia.repos)} changer={(v) => changer({ ia: { repos: Number(v) } })} options={[['30', '30 secondes'], ['120', '2 minutes'], ['600', '10 minutes']]} />
+      </section>
+      <label className="ligne-reglage"><span><strong>Utiliser la carte graphique s’il y en a une</strong><small>Plus rapide. Sinon, l’IA utilise seulement le processeur.</small></span>
+        <Interrupteur nom="Utiliser la carte graphique" actif={ia.carte_graphique} changer={(v) => changer({ ia: { carte_graphique: v } })} />
+      </label>
+    </div>
+  )
+}
+
+function Ordinateur({ changer }: { changer: (c: { coeurs?: number; theme?: R['theme'] }) => Promise<void> }) {
+  const { etat, relire, tenter } = useTiroir()
+  const { memoire: m, coeurs, reglages } = etat
+  const [auto, setAuto] = useState<boolean | null>(null)
+  useEffect(() => {
+    lire<{ actif: boolean }>('/api/demarrage').then((x) => setAuto(x.actif), () => {})
+    const t = setInterval(() => void relire(), 4000)
+    return () => clearInterval(t)
+  }, [relire])
+  const tiroir = m.service + m.lecture + m.ia
+  const autres = Math.max(0, m.totale - m.libre - tiroir)
+  const options = [...new Set([0, 1, 2, 4, 6, 8, 12].filter((n) => n <= coeurs.total))]
+  return (
+    <div className="reglages">
+      <section>
+        <h2><MemoryStick size={19} aria-hidden />Mémoire</h2>
+        <div className="jauge" role="img" aria-label={`Tiroir utilise ${taille(tiroir)} sur ${taille(m.totale)}`}>
+          <span className="jauge-tiroir" style={{ flexBasis: `${Math.max(0.6, (tiroir / m.totale) * 100)}%` }} />
+          <span className="jauge-autres" style={{ flexBasis: `${(autres / m.totale) * 100}%` }} />
+        </div>
+        <p><strong>Tiroir utilise {taille(tiroir)}</strong> en arrière-plan : service {taille(m.service)}, lecture {taille(m.lecture)}, IA {taille(m.ia)}. Il reste {taille(m.libre)} libres sur {taille(m.totale)}.</p>
+        {m.lecture + m.ia > 0 && <Bouton onClick={async () => { await tenter(() => envoyer('/api/liberer'), 'Mémoire libérée.'); await relire() }}>Libérer maintenant</Bouton>}
+      </section>
+      <section>
+        <h2><Cpu size={19} aria-hidden />Processeur</h2>
+        <Choix nom="Cœurs utilisés" valeur={String(reglages.coeurs)} changer={(v) => changer({ coeurs: Number(v) })} options={options.map((n) => [String(n), n === 0 ? `Automatique (${coeurs.conseilles})` : String(n)])} />
+        <p className="discret">Nombre de cœurs utilisés pendant la lecture, sur {coeurs.total}. Moins de cœurs, c’est plus lent, mais l’ordinateur reste plus fluide.</p>
+      </section>
+      <label className="ligne-reglage"><span><strong>Démarrer avec Windows</strong><small>Nécessaire pour les passages automatiques. Seul le service démarre, sans fenêtre.</small></span>
+        <Interrupteur nom="Démarrer avec Windows" actif={auto ?? false} disabled={auto === null} changer={(actif) => tenter(async () => setAuto((await envoyer<{ actif: boolean }>('/api/demarrage', { actif })).actif))} />
+      </label>
+      <section>
+        <h2>Apparence</h2>
+        <Choix nom="Apparence" valeur={reglages.theme} changer={(theme) => changer({ theme })} options={[['auto', 'Comme Windows'], ['clair', 'Clair'], ['sombre', 'Sombre']]} />
+      </section>
+      <section className="fin">
+        <Bouton icone={Power} onClick={() => tenter(async () => { await envoyer('/api/quitter'); document.body.classList.add('quitte') })}>Arrêter Tiroir</Bouton>
+        <p className="discret">Les passages automatiques s’arrêtent jusqu’à la prochaine ouverture. Version {etat.version}.</p>
+        <p className="discret">Pour mettre à jour Tiroir, ouvrez le nouveau fichier d’installation reçu. Vos réglages et vos documents sont conservés.</p>
+      </section>
+    </div>
+  )
+}

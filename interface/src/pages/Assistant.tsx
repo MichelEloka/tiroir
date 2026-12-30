@@ -1,0 +1,139 @@
+import { ArrowUp, Calculator, Paperclip, Search, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { api, converser, lire, useLecture } from '../api'
+import { useDepot } from '../App'
+import { Bouton, DessinTiroir, LigneDoc, Page, Pastille } from '../composants'
+import { useTiroir } from '../contexte'
+import type { Doc, Message } from '../types'
+
+const IDEES = ['Combien reste-t-il à payer ?', 'Quelles factures sont en retard ?', 'Total des factures de décembre', 'Quels devis sont en attente ?']
+const METHODES = {
+  calcul: [Calculator, 'Calculé par Tiroir, sans IA'],
+  recherche: [Search, 'Trouvé par Tiroir, sans IA'],
+  ia: [Sparkles, 'Rédigé par l’IA locale. Vérifiez dans le document.'],
+} as const
+
+export function Assistant() {
+  const { etat, importer, avertir, tenter } = useTiroir()
+  const [messages, setMessages] = useState<Message[] | null>(null)
+  const [texte, setTexte] = useState('')
+  const [joints, setJoints] = useState<number[]>([])
+  const [etape, setEtape] = useState('')
+  const arret = useRef<AbortController | null>(null)
+  const fin = useRef<HTMLDivElement>(null)
+  const champ = useRef<HTMLTextAreaElement>(null)
+  const fichiers = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    lire<Message[]>('/api/messages').then(setMessages, (e) => avertir((e as Error).message, 'erreur'))
+    return () => arret.current?.abort()
+  }, [avertir])
+  useEffect(() => {
+    fin.current?.scrollIntoView({ block: 'end' })
+  }, [messages, etape])
+
+  const joindre = useCallback(async (f: File[]) => {
+    const ids = await importer(f, 'assistant')
+    setJoints((j) => [...j, ...ids].slice(-5))
+    champ.current?.focus()
+  }, [importer])
+  const survol = useDepot(joindre)
+
+  const poser = async (question: string) => {
+    if (!question.trim() || etape) return
+    const id = Date.now()
+    const docs = await Promise.all(joints.map((j) => lire<Doc>(`/api/documents/${j}`).catch(() => null)))
+    setMessages((m) => [...(m ?? []), { id, role: 'user', contenu: question, documents: docs.filter((d) => d !== null) }, { id: id + 1, role: 'assistant', contenu: '', documents: [] }])
+    setTexte('')
+    setJoints([])
+    setEtape('Je cherche…')
+    const suite = (f: (m: Message) => Message) => setMessages((l) => l!.map((m) => (m.id === id + 1 ? f(m) : m)))
+    const c = (arret.current = new AbortController())
+    try {
+      await converser(question, joints, (e) => {
+        if (e.attente) setEtape('Je lis le document…')
+        if (e.sources) {
+          suite((m) => ({ ...m, documents: e.sources!, methode: e.methode }))
+          setEtape(e.methode === 'ia' ? 'L’IA locale se réveille…' : 'Je réponds…')
+        }
+        if (e.texte) {
+          suite((m) => ({ ...m, contenu: m.contenu + e.texte }))
+          setEtape('J’écris…')
+        }
+      }, c.signal)
+    } catch (e) {
+      if (!c.signal.aborted) suite((m) => ({ ...m, contenu: m.contenu || (e as Error).message }))
+    }
+    setEtape('')
+    champ.current?.focus()
+  }
+  const envoyer = (e: FormEvent) => {
+    e.preventDefault()
+    void poser(texte)
+  }
+
+  return (
+    <Page titre="Assistant" sous={etat.ia.etat === 'deconnectee' ? <>Je retrouve et j’additionne vos documents sans IA. <a href="#/reglages/ia">Connecter l’IA locale</a> pour les questions ouvertes.</> : 'Vos questions et vos documents restent sur cet ordinateur.'}
+      actions={!!messages?.length && <Bouton genre="discret" icone={Trash2} onClick={() => tenter(async () => { await api('DELETE', '/api/messages'); setMessages([]) })}>Effacer la conversation</Bouton>}>
+      <div className="conversation">
+        <div className="fil" aria-live="polite">
+          {messages?.length === 0 && (
+            <div className="amorce">
+              <DessinTiroir ouvert />
+              <h2>Que cherchez-vous ?</h2>
+              <p>Posez une question sur vos documents, ou joignez-en un pour en parler.</p>
+              <div className="idees">{IDEES.map((i) => <button key={i} type="button" onClick={() => void poser(i)}>{i}</button>)}</div>
+            </div>
+          )}
+          {messages?.map((m, i) => <Bulle key={m.id} m={m} etape={i === messages.length - 1 ? etape : ''} />)}
+          <div ref={fin} />
+        </div>
+        <form className={`saisie ${survol ? 'survol' : ''}`} onSubmit={envoyer}>
+          {joints.length > 0 && <div className="joints">{joints.map((j) => <Joint key={j} id={j} retirer={() => setJoints(joints.filter((x) => x !== j))} />)}</div>}
+          <div className="saisie-ligne">
+            <Bouton genre="discret" icone={Paperclip} aria-label="Joindre un document" title="Joindre un document" onClick={() => fichiers.current?.click()} />
+            <input ref={fichiers} type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.eml" onChange={(e) => { void joindre([...(e.target.files ?? [])]); e.target.value = '' }} />
+            <textarea
+              ref={champ} rows={1} value={texte} aria-label="Votre question" autoFocus
+              placeholder={survol ? 'Lâchez le document ici' : joints.length ? 'Que voulez-vous savoir sur ce document ?' : 'Posez une question ou déposez un document'}
+              onChange={(e) => setTexte(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void poser(texte) } }}
+            />
+            {etape ? <Bouton icone={Square} aria-label="Arrêter la réponse" onClick={() => arret.current?.abort()} />
+              : <Bouton genre="principal" type="submit" icone={ArrowUp} aria-label="Envoyer" disabled={!texte.trim()} />}
+          </div>
+        </form>
+      </div>
+    </Page>
+  )
+}
+
+function Bulle({ m, etape }: { m: Message; etape: string }) {
+  const [Icone, note] = m.methode ? METHODES[m.methode] : [null, '']
+  return (
+    <article className={`message ${m.role}`}>
+      {m.role === 'user' && m.documents.map((d) => <span key={d.id} className="jeton"><Paperclip size={14} aria-hidden />{d.origine}</span>)}
+      {m.contenu && <div className="message-texte"><Texte t={m.contenu} /></div>}
+      {etape && <p className="etape-reponse"><i /><i /><i />{etape}</p>}
+      {m.role === 'assistant' && m.documents.length > 0 && <div className="liste">{m.documents.map((d) => <LigneDoc key={d.id} doc={d} />)}</div>}
+      {m.role === 'assistant' && !etape && Icone && m.contenu && <small className="note-methode"><Icone size={13} aria-hidden />{note}</small>}
+    </article>
+  )
+}
+
+/** Mise en forme minimale (gras, listes), sans jamais interpréter de HTML. */
+function Texte({ t }: { t: string }) {
+  const gras = (l: string): ReactNode[] => l.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <strong key={i}>{x}</strong> : x))
+  return <>{t.split('\n').filter((l) => l.trim()).map((l, i) => (/^\s*[-*•]\s/.test(l) ? <p key={i} className="puce">{gras(l.replace(/^\s*[-*•]\s/, ''))}</p> : <p key={i}>{gras(l.replace(/^#+\s/, ''))}</p>))}</>
+}
+
+function Joint({ id, retirer }: { id: number; retirer: () => void }) {
+  const { version } = useTiroir()
+  const { valeur: d } = useLecture<Doc>(`/api/documents/${id}`, version)
+  return (
+    <span className="jeton">
+      <Paperclip size={14} aria-hidden />{d?.origine ?? 'Document'}{d && <Pastille statut={d.statut} />}
+      <button type="button" aria-label="Retirer" onClick={retirer}><X size={14} /></button>
+    </span>
+  )
+}

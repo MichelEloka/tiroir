@@ -1,0 +1,169 @@
+"""Stockage local : un seul fichier SQLite dans le dossier de l'utilisateur."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime
+from pathlib import Path
+
+from .nommage import MODELE_DEFAUT
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents(
+  id INTEGER PRIMARY KEY,
+  empreinte TEXT NOT NULL, origine TEXT NOT NULL, chemin TEXT NOT NULL, source TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'attente', suivi TEXT, methode TEXT, doutes TEXT NOT NULL DEFAULT '[]',
+  type TEXT, date_document TEXT, emetteur TEXT, numero TEXT, objet TEXT, date_echeance TEXT,
+  total_ht REAL, tva REAL, total_ttc REAL, net_a_payer REAL,
+  sortie TEXT, doublon_de INTEGER, pages INTEGER DEFAULT 0, apercus INTEGER DEFAULT 0,
+  segments TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '{}', texte TEXT NOT NULL DEFAULT '',
+  duree_ms INTEGER DEFAULT 0, avec_ia INTEGER DEFAULT 0, recu TEXT NOT NULL, traite TEXT
+);
+CREATE INDEX IF NOT EXISTS i_empreinte ON documents(empreinte);
+CREATE INDEX IF NOT EXISTS i_statut ON documents(statut);
+CREATE INDEX IF NOT EXISTS i_date ON documents(date_document);
+CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(nom, emetteur, numero, objet, texte, tokenize="unicode61 remove_diacritics 2");
+CREATE TABLE IF NOT EXISTS vus(chemin TEXT PRIMARY KEY, taille INTEGER, modifie REAL);
+CREATE TABLE IF NOT EXISTS expediteurs(cle TEXT PRIMARY KEY, nom TEXT NOT NULL, fois INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY, document INTEGER, quand TEXT NOT NULL, action TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, role TEXT NOT NULL, contenu TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}', quand TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reglages(cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
+"""
+
+# Mises à jour des données. Pour changer SCHEMA, ajouter ici le script qui convertit les bases existantes :
+# le premier fait passer de la version 1 à la version 2, et ainsi de suite. Ne jamais modifier un script déjà livré.
+EVOLUTIONS: list[str] = []
+
+
+class DonneesTropRecentes(Exception):
+    """La base vient d'une version plus récente : l'ouvrir pourrait l'abîmer."""
+
+
+LEGERES = (
+    "id, origine, source, statut, suivi, methode, doutes, type, date_document, emetteur, numero, objet, date_echeance, "
+    "total_ht, tva, total_ttc, net_a_payer, sortie, doublon_de, pages, apercus, duree_ms, avec_ia, recu, traite"
+)
+
+DEFAUTS = {
+    "pret": False,
+    "entree": "",
+    "sortie": "",
+    "frequence": {"mode": "jour", "heure": "20:00", "jour": 0},
+    "modele": MODELE_DEFAUT,
+    "mes_noms": [],
+    "ia": {"connectee": False, "moteur": "", "modele": "", "usage": "econome", "repos": 120, "carte_graphique": True},
+    "coeurs": 0,
+    "alerte_jours": 7,
+    "theme": "auto",
+    "dernier_passage": None,
+}
+
+
+def maintenant() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+class Base:
+    def __init__(self, fichier: Path):
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        self.verrou = threading.RLock()
+        self.c = sqlite3.connect(fichier, check_same_thread=False, isolation_level=None)
+        self.c.row_factory = sqlite3.Row
+        try:
+            self._mettre_a_jour(fichier)
+        except BaseException:
+            self.c.close()
+            raise
+
+    def _mettre_a_jour(self, fichier: Path) -> None:
+        actuelle = 1 + len(EVOLUTIONS)
+        neuve = not self.un("SELECT 1 FROM sqlite_master WHERE name='documents'")
+        version = actuelle if neuve else max(1, self.un("PRAGMA user_version")["user_version"])
+        if version > actuelle:
+            raise DonneesTropRecentes("Vos données viennent d'une version plus récente de Tiroir. Installez cette version ou une plus récente.")
+        self.c.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-2000;")
+        if version < actuelle:
+            copie = fichier.with_name(f"{fichier.stem}-sauvegarde-v{version}.db")
+            copie.unlink(missing_ok=True)
+            self.c.execute("VACUUM INTO ?", (str(copie),))
+            for n in range(version, actuelle):  # tout ou rien : une coupure laisse la version précédente intacte
+                try:
+                    self.c.executescript(f"BEGIN; {EVOLUTIONS[n - 1]}; PRAGMA user_version={n + 1}; COMMIT;")
+                except sqlite3.Error:
+                    if self.c.in_transaction:
+                        self.c.execute("ROLLBACK")
+                    raise
+        self.c.executescript(f"{SCHEMA} PRAGMA user_version={actuelle};")
+
+    def fermer(self) -> None:
+        with self.verrou:
+            self.c.close()
+
+    def lire(self, sql: str, *args) -> list[dict]:
+        with self.verrou:
+            return [dict(r) for r in self.c.execute(sql, args)]
+
+    def un(self, sql: str, *args) -> dict | None:
+        r = self.lire(sql, *args)
+        return r[0] if r else None
+
+    def ecrire(self, sql: str, *args) -> int:
+        with self.verrou:
+            return self.c.execute(sql, args).lastrowid
+
+    # ---- réglages
+
+    def reglages(self) -> dict:
+        res = json.loads(json.dumps(DEFAUTS))
+        for r in self.lire("SELECT cle, valeur FROM reglages"):
+            v = json.loads(r["valeur"])
+            if isinstance(res.get(r["cle"]), dict):
+                res[r["cle"]].update(v)
+            elif r["cle"] in res:
+                res[r["cle"]] = v
+        return res
+
+    def regler(self, **valeurs) -> None:
+        for c, v in valeurs.items():
+            self.ecrire("INSERT OR REPLACE INTO reglages VALUES(?,?)", c, json.dumps(v, ensure_ascii=False))
+
+    # ---- documents
+
+    def ajouter(self, **v) -> int:
+        v.setdefault("recu", maintenant())
+        return self.ecrire(f"INSERT INTO documents({','.join(v)}) VALUES({','.join('?' * len(v))})", *v.values())
+
+    def changer(self, ident: int, **v) -> None:
+        if not v:
+            return
+        self.ecrire(f"UPDATE documents SET {','.join(f'{c}=?' for c in v)} WHERE id=?", *v.values(), ident)
+
+    def document(self, ident: int) -> dict | None:
+        return self.un("SELECT * FROM documents WHERE id=?", ident)
+
+    def indexer(self, ident: int) -> None:
+        d = self.document(ident)
+        nom = " ".join(filter(None, (d["origine"], Path(d["sortie"]).name if d["sortie"] else "")))
+        with self.verrou:
+            self.c.execute("DELETE FROM recherche WHERE rowid=?", (ident,))
+            self.c.execute(
+                "INSERT INTO recherche(rowid,nom,emetteur,numero,objet,texte) VALUES(?,?,?,?,?,?)",
+                (ident, nom, d["emetteur"] or "", d["numero"] or "", d["objet"] or "", d["texte"]),
+            )
+
+    def noter(self, ident: int | None, action: str) -> None:
+        self.ecrire("INSERT INTO journal(document,quand,action) VALUES(?,?,?)", ident, maintenant(), action)
+
+    def connus(self) -> dict[str, tuple[str, int]]:
+        """Expéditeurs déjà validés : identifiant ou nom normalisé -> (nom, nombre de validations)."""
+        return {r["cle"]: (r["nom"], r["fois"]) for r in self.lire("SELECT * FROM expediteurs WHERE nom<>''")}
+
+    def retenir(self, cle: str, nom: str) -> None:
+        """Un identifiant vu chez deux expéditeurs est celui du destinataire : il est écarté pour de bon."""
+        deja = self.un("SELECT nom FROM expediteurs WHERE cle=?", cle)
+        if deja and ":" in cle and deja["nom"].casefold() != nom.casefold():
+            self.ecrire("UPDATE expediteurs SET nom='', fois=0 WHERE cle=?", cle)
+        else:
+            self.ecrire("INSERT INTO expediteurs VALUES(?,?,1) ON CONFLICT(cle) DO UPDATE SET nom=excluded.nom, fois=fois+1", cle, nom)

@@ -1,0 +1,559 @@
+"""Serveur local de l'interface. Il n'écoute que sur 127.0.0.1 et n'appelle jamais Internet."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import mimetypes
+import os
+import re
+import threading
+import time
+from datetime import date
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+from . import __version__, assistant, nommage, regles, systeme, tableau, tableur
+from .traitement import COURRIEL, EXTENSIONS, Tiroir
+
+WEB = Path(__file__).with_name("web")
+MAX_IMPORT = 60 * 1024 * 1024
+SUIVIS = {"facture": ("a_payer", "payee"), "devis": ("en_attente", "accepte", "refuse")}
+CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("font/woff2", ".woff2")
+
+
+class Refus(Exception):
+    def __init__(self, code: int, message: str):
+        self.code, self.message = code, message
+
+
+class Fichier:
+    def __init__(self, chemin: Path, nom: str | None = None):
+        self.chemin, self.nom = chemin, nom
+
+
+class Donnees:
+    def __init__(self, contenu: bytes, genre: str, nom: str):
+        self.contenu, self.genre, self.nom = contenu, genre, nom
+
+
+class Flux:
+    def __init__(self, evenements):
+        self.evenements = evenements
+
+
+# --------------------------------------------------------------------------- actions
+
+
+def nuage(chemin: str) -> str:
+    """Nom du service en ligne qui synchronise ce dossier, s'il y en a un."""
+    if not chemin:
+        return ""
+    bas = str(Path(chemin)).lower()
+    for v in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
+        if os.environ.get(v) and bas.startswith(os.environ[v].lower()):
+            return "OneDrive"
+    for marque in ("OneDrive", "Dropbox", "Google Drive", "Mon Drive", "iCloudDrive", "kDrive"):
+        if any(p.startswith(marque.lower()) for p in Path(bas).parts):
+            return marque
+    return ""
+
+
+class Actions:
+    def __init__(self, t: Tiroir, quitter):
+        self.t, self.quitter_service = t, quitter
+
+    # ---- état général
+
+    def etat(self, req) -> dict:
+        b, t = self.t.base, self.t
+        r = b.reglages()
+        n = {x["statut"]: x["n"] for x in b.lire("SELECT statut, COUNT(*) n FROM documents GROUP BY statut")}
+        en_cours = b.lire("SELECT id, origine, statut, source FROM documents WHERE statut IN ('lecture','ia','attente','attente_ia') ORDER BY statut NOT IN ('lecture','ia'), id LIMIT 6")
+        maison = Path.home() / "Tiroir"
+        ia = t.ia.etat()
+        m = systeme.memoire()
+        return {
+            "version": __version__, "pret": r["pret"], "reglages": r,
+            "compte": {"verifier": n.get("verifier", 0) + n.get("erreur", 0), "classe": n.get("classe", 0), "doublon": n.get("doublon", 0),
+                       "file": sum(n.get(s, 0) for s in ("attente", "lecture", "attente_ia", "ia"))},
+            "en_cours": en_cours, "ia": ia, "modeles_dossier": str(t.dossier / "modeles"),
+            "prochain": t.prochain.isoformat(timespec="minutes") if t.prochain else None, "message": t.message_dossier,
+            "memoire": {**m, "service": systeme.memoire_service(), "lecture": t.lecteur.memoire(), "ia": ia["memoire"]},
+            "coeurs": {"utilises": t.coeurs(), "conseilles": systeme.coeurs_conseilles(), "total": systeme.psutil.cpu_count(logical=False) or 1},
+            "nuage": {"entree": nuage(r["entree"]), "sortie": nuage(r["sortie"])},
+            "proposes": {"entree": str(maison / "À classer"), "sortie": str(maison / "Classés")},
+            "echeances": tableau.echeances(b, r["alerte_jours"]) if r["pret"] else [],
+        }
+
+    def evenements(self, req) -> Flux:
+        def suite():
+            vu = -1
+            while not self.t.fin.is_set():
+                with self.t.signal:
+                    change = self.t.signal.wait_for(lambda: self.t.version != vu, timeout=25)
+                    vu = self.t.version
+                yield f"data: {vu}\n\n" if change else ": \n\n"
+                time.sleep(0.2)  # regroupe les rafales
+
+        return Flux(suite())
+
+    # ---- documents
+
+    @staticmethod
+    def _filtres(q: dict) -> dict:
+        return {c: q[c] for c in ("q", "type", "statut", "suivi", "emetteur", "du", "au", "tri", "retard") if q.get(c)}
+
+    def documents(self, req) -> dict:
+        return tableau.lister(self.t.base, self._filtres(req.q), min(int(req.q.get("limite", 50)), 200), int(req.q.get("debut", 0)))
+
+    def _doc(self, ident: str) -> dict:
+        d = self.t.base.document(int(ident))
+        if not d:
+            raise Refus(404, "Ce document n'existe plus.")
+        return d
+
+    def document(self, req, ident) -> dict:
+        d = self._doc(ident)
+        d["segments"], d["sources"], d["doutes"] = (json.loads(d[c]) for c in ("segments", "sources", "doutes"))
+        d["journal"] = self.t.base.lire("SELECT quand, action FROM journal WHERE document=? ORDER BY id DESC LIMIT 12", d["id"])
+        d["original_present"] = Path(d["chemin"]).exists()
+        r = self.t.base.reglages()
+        d["nom_propose"] = nommage.nom_fichier(d, r["modele"], Path(d["origine"]).suffix, d["origine"])
+        d["dossier_propose"] = str(nommage.sous_dossier(d, r["modele"]))
+        d.pop("empreinte")
+        return d
+
+    @staticmethod
+    def _champs(corps: dict) -> dict:
+        res = {}
+        for c, v in corps.items():
+            if c not in regles.CHAMPS:
+                raise Refus(400, f"Champ inconnu : {c}")
+            if v in (None, ""):
+                res[c] = None
+            elif c == "type":
+                if v not in regles.TYPES:
+                    raise Refus(400, "Type de document inconnu.")
+                res[c] = v
+            elif c.startswith("date_"):
+                try:
+                    res[c] = date.fromisoformat(str(v)).isoformat()
+                except ValueError:
+                    raise Refus(400, "Cette date n'est pas valide.") from None
+            elif c in regles.MONTANTS:
+                res[c] = regles.lire_montant(v)
+                if res[c] is None:
+                    raise Refus(400, "Ce montant n'est pas valide.")
+            else:
+                res[c] = str(v).strip()[:200]
+        if "type" in res and not res["type"]:
+            raise Refus(400, "Choisissez un type de document.")
+        return res
+
+    def valider(self, req, ident) -> dict:
+        d = self._doc(ident)
+        if d["statut"] in ("lecture", "ia", "attente"):
+            raise Refus(409, "Ce document est en cours de lecture.")
+        valeurs = self._champs(req.json())
+        try:
+            self.t.valider(d["id"], valeurs)
+        except FileNotFoundError:
+            raise Refus(409, "Le fichier d'origine a été déplacé : la copie n'a pas pu être faite.") from None
+        except OSError as e:
+            raise Refus(409, f"Le dossier de sortie est inaccessible ({e.strerror}).") from None
+        return self.document(req, ident)
+
+    def suivi(self, req, ident) -> dict:
+        d, v = self._doc(ident), req.json().get("suivi")
+        if v not in SUIVIS.get(d["type"], ()):
+            raise Refus(400, "Ce suivi ne convient pas à ce document.")
+        self.t.base.changer(d["id"], suivi=v)
+        self.t.base.noter(d["id"], f"Suivi : {tableur.SUIVIS[v].lower()}")
+        self.t.prevenir()
+        return self.document(req, ident)
+
+    def annuler(self, req, ident) -> dict:
+        self.t.annuler(self._doc(ident)["id"])
+        return self.document(req, ident)
+
+    def ignorer(self, req, ident) -> dict:
+        self.t.ignorer(self._doc(ident)["id"])
+        return {}
+
+    def relancer(self, req, ident) -> dict:
+        d = self._doc(ident)
+        if d["statut"] in ("classe", "lecture", "ia"):
+            raise Refus(409, "Ce document est déjà classé ou en cours.")
+        self.t.relancer(d["id"])
+        return {}
+
+    def _fichier(self, ident: str) -> Path:
+        d = self._doc(ident)
+        for c in (d["sortie"], d["chemin"]):
+            if c and Path(c).is_file():
+                return Path(c)
+        raise Refus(404, "Le fichier a été déplacé ou supprimé.")
+
+    def ouvrir(self, req, ident) -> dict:
+        systeme.ouvrir(self._fichier(ident))
+        return {}
+
+    def montrer(self, req, ident) -> dict:
+        systeme.montrer(self._fichier(ident))
+        return {}
+
+    def telecharger(self, req, ident) -> Fichier:
+        f = self._fichier(ident)
+        return Fichier(f, f.name)
+
+    def apercu(self, req, ident, page) -> Fichier:
+        return Fichier(self.t.dossier / "apercus" / f"{int(ident)}-{int(page)}.jpg")
+
+    def exporter(self, req) -> Donnees:
+        docs = tableau.lister(self.t.base, {"tri": "date", **self._filtres(req.q)}, 100_000)["documents"]
+        return Donnees(
+            tableur.exporter(docs), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"Tiroir_{date.today().isoformat()}.xlsx"
+        )
+
+    def importer(self, req) -> dict:
+        nom = Path(req.q.get("nom", "").replace("\\", "/")).name
+        if Path(nom).suffix.lower() not in EXTENSIONS | {COURRIEL}:
+            raise Refus(415, f"« {nom} » : ce format n'est pas pris en charge. Utilisez un PDF, une image ou un e-mail .eml.")
+        donnees = req.corps(MAX_IMPORT)
+        if not donnees:
+            raise Refus(400, f"« {nom} » est vide.")
+        source = "assistant" if req.q.get("source") == "assistant" else "depot"
+        chemin = self.t.deposer(nom, donnees)
+        idents = self.t.recevoir(chemin, source, nom)
+        if not idents:
+            raise Refus(415, f"« {nom} » ne contient aucune pièce jointe utilisable.")
+        return {"documents": idents}
+
+    # ---- pilotage
+
+    def tableau(self, req) -> dict:
+        return tableau.tableau(self.t.base, req.q.get("periode", "douze"), self.t.base.reglages()["alerte_jours"])
+
+    def entree(self, req) -> dict:
+        return {"nouveaux": self.t.nouveaux()}
+
+    def analyser(self, req) -> dict:
+        self.t.analyser_maintenant()
+        return {}
+
+    def reglages(self, req) -> dict:
+        corps, r = req.json(), self.t.base.reglages()
+        permis = {"entree", "sortie", "frequence", "modele", "mes_noms", "coeurs", "alerte_jours", "theme", "pret", "ia"}
+        if inconnus := set(corps) - permis:
+            raise Refus(400, f"Réglage inconnu : {', '.join(inconnus)}")
+        nouveau = {**r, **corps}
+        if "ia" in corps:
+            nouveau["ia"] = {**r["ia"], **{c: v for c, v in corps["ia"].items() if c in ("usage", "repos", "carte_graphique")}}
+            nouveau["ia"]["repos"] = max(15, min(int(nouveau["ia"]["repos"]), 1800))
+        if "entree" in corps or "sortie" in corps:
+            self._verifier_dossiers(nouveau["entree"], nouveau["sortie"])
+        f = nouveau["frequence"]
+        if f.get("mode") not in ("continu", "heure", "jour", "semaine", "manuel") or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", f.get("heure", "")):
+            raise Refus(400, "Cette fréquence n'est pas valide.")
+        m = nouveau["modele"]
+        if not m.get("elements") or any(e not in nommage.ELEMENTS and not str(e).startswith("texte:") for e in m["elements"]):
+            raise Refus(400, "Le nom doit contenir au moins un élément.")
+        if m.get("separateur") not in ("_", "-", " ", " - ") or m.get("espaces") not in ("-", " ", "_") or m.get("format_date") not in nommage.FORMATS_DATE:
+            raise Refus(400, "Ce modèle de nom n'est pas valide.")
+        if any(d not in nommage.DOSSIERS for d in m.get("dossiers", [])):
+            raise Refus(400, "Ce rangement n'est pas valide.")
+        nouveau["coeurs"] = max(0, min(int(nouveau["coeurs"]), systeme.psutil.cpu_count() or 1))
+        nouveau["alerte_jours"] = max(1, min(int(nouveau["alerte_jours"]), 60))
+        nouveau["mes_noms"] = [str(n).strip()[:80] for n in nouveau["mes_noms"] if str(n).strip()][:10]
+        self.t.base.regler(**{c: nouveau[c] for c in corps})
+        self.t.recalculer()
+        return self.etat(req)
+
+    @staticmethod
+    def _verifier_dossiers(entree: str, sortie: str) -> None:
+        if not entree or not sortie:
+            raise Refus(400, "Choisissez les deux dossiers.")
+        e, s = Path(entree), Path(sortie)
+        if not e.is_absolute() or not s.is_absolute():
+            raise Refus(400, "Indiquez le chemin complet du dossier.")
+        try:
+            e.mkdir(parents=True, exist_ok=True)
+            s.mkdir(parents=True, exist_ok=True)
+            e, s = e.resolve(), s.resolve()
+        except OSError as x:
+            raise Refus(400, f"Ce dossier est inaccessible ({x.strerror}).") from None
+        if e == s or e.is_relative_to(s):
+            raise Refus(400, "Le dossier d'entrée doit être en dehors du dossier de sortie.")
+
+    def apercu_nom(self, req) -> dict:
+        exemple = {
+            "type": "facture", "date_document": "2026-12-15", "emetteur": "Fournisseur A", "numero": "F2451",
+            "objet": "Entretien chaudière", "total_ttc": 248.4, "date_echeance": "2027-01-14",
+        }
+        c = req.json()
+        m = {**self.t.base.reglages()["modele"], **(c.get("modele") or {})}
+        valeurs = {**dict.fromkeys(regles.CHAMPS), **self._champs(c["champs"])} if c.get("champs") else exemple
+        origine = str(c.get("origine") or "scan_0042.pdf")
+        return {"nom": nommage.nom_fichier(valeurs, m, Path(origine).suffix, origine), "dossier": str(nommage.sous_dossier(valeurs, m))}
+
+    def parcourir(self, req) -> dict:
+        c = req.json()
+        depart = str(c.get("depart") or Path.home())
+        while depart and not Path(depart).is_dir() and Path(depart).parent != Path(depart):
+            depart = str(Path(depart).parent)
+        return {"chemin": systeme.choisir_dossier(str(c.get("titre") or "Choisir un dossier"), depart)}
+
+    def ouvrir_dossier(self, req) -> dict:
+        r = self.t.base.reglages()
+        lieux = {"entree": r["entree"], "sortie": r["sortie"], "modeles": str(self.t.dossier / "modeles")}
+        chemin = lieux.get(req.json().get("lieu"))
+        if not chemin or not Path(chemin).is_dir():
+            raise Refus(404, "Ce dossier est introuvable.")
+        systeme.ouvrir(Path(chemin))
+        return {}
+
+    def demarrage(self, req) -> dict:
+        return {"actif": systeme.demarrage_auto(bool(req.json()["actif"]) if req.command == "POST" else None)}
+
+    # ---- IA
+
+    def modeles(self, req) -> list:
+        return self.t.ia.modeles()
+
+    def connecter(self, req) -> dict:
+        c = req.json()
+        if not any(m["moteur"] == c.get("moteur") and m["modele"] == c.get("modele") for m in self.t.ia.modeles()):
+            raise Refus(404, "Ce modèle n'est pas disponible sur cet ordinateur.")
+        self.t.ia.eteindre()
+        self.t.base.regler(ia={**self.t.base.reglages()["ia"], "connectee": True, "moteur": c["moteur"], "modele": c["modele"]})
+        self.t.prevenir()
+        return self.etat(req)
+
+    def deconnecter(self, req) -> dict:
+        self.t.base.regler(ia={**self.t.base.reglages()["ia"], "connectee": False})
+        threading.Thread(target=self.t.ia.eteindre, daemon=True).start()  # attend la fin d'une réponse en cours
+        self.t.base.ecrire("UPDATE documents SET statut='attente' WHERE statut='attente_ia'")
+        self.t.reveil.set()
+        return self.etat(req)
+
+    def liberer(self, req) -> dict:
+        self.t.lecteur.arreter()
+        self.t.ia.eteindre()
+        return self.etat(req)
+
+    # ---- conversation
+
+    def messages(self, req) -> list:
+        res = self.t.base.lire("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT 60) ORDER BY id")
+        for m in res:
+            extra = json.loads(m.pop("extra"))
+            idents = extra.get("sources") or extra.get("joints") or []
+            docs = self.t.base.lire(f"SELECT {tableau.LEGERES} FROM documents WHERE id IN ({','.join('?' * len(idents))})", *idents)
+            m["documents"], m["methode"] = sorted(docs, key=lambda d: idents.index(d["id"])), extra.get("methode")
+        return res
+
+    def effacer_messages(self, req) -> dict:
+        self.t.base.ecrire("DELETE FROM messages")
+        return {}
+
+    def converser(self, req) -> Flux:
+        c = req.json()
+        question, joints = str(c.get("question", "")).strip()[:2000], [int(i) for i in c.get("joints", [])][:5]
+        if not question:
+            raise Refus(400, "Écrivez une question.")
+
+        def suite():
+            limite = time.time() + 240
+            for ident in joints:  # laisse le document joint finir d'être lu
+                while time.time() < limite and not self.t.fin.is_set():
+                    d = self.t.base.un("SELECT statut FROM documents WHERE id=?", ident)
+                    if not d or d["statut"] not in ("attente", "lecture"):
+                        break
+                    yield json.dumps({"attente": True}) + "\n"
+                    with self.t.signal:
+                        self.t.signal.wait(1)
+            for e in assistant.repondre(self.t.base, self.t.ia, question, joints):
+                yield json.dumps(e, ensure_ascii=False) + "\n"
+
+        return Flux(suite())
+
+    def quitter(self, req) -> dict:
+        threading.Timer(0.3, self.quitter_service).start()
+        return {}
+
+    def fenetre_fermee(self, req) -> dict:
+        """Sans passage programmé ni travail en cours, rien ne justifie de rester en mémoire."""
+        file = self.t.base.un("SELECT COUNT(*) n FROM documents WHERE statut IN ('attente','lecture','attente_ia','ia')")["n"]
+        r = self.t.base.reglages()
+        reste = r["pret"] and (r["frequence"]["mode"] != "manuel" or file > 0)
+        if not reste:
+            self.quitter(req)
+        return {"reste": reste}
+
+
+ROUTES = [
+    ("GET", r"/api/etat", "etat"), ("GET", r"/api/evenements", "evenements"),
+    ("GET", r"/api/documents", "documents"), ("GET", r"/api/documents/(\d+)", "document"),
+    ("POST", r"/api/documents/(\d+)/valider", "valider"), ("POST", r"/api/documents/(\d+)/suivi", "suivi"),
+    ("POST", r"/api/documents/(\d+)/annuler", "annuler"), ("POST", r"/api/documents/(\d+)/ignorer", "ignorer"),
+    ("POST", r"/api/documents/(\d+)/relancer", "relancer"), ("POST", r"/api/documents/(\d+)/ouvrir", "ouvrir"),
+    ("POST", r"/api/documents/(\d+)/montrer", "montrer"), ("GET", r"/api/documents/(\d+)/fichier", "telecharger"),
+    ("GET", r"/api/documents/(\d+)/apercu/(\d+)", "apercu"), ("GET", r"/api/export\.xlsx", "exporter"),
+    ("POST", r"/api/import", "importer"), ("GET", r"/api/tableau", "tableau"), ("POST", r"/api/analyser", "analyser"),
+    ("PUT", r"/api/reglages", "reglages"), ("POST", r"/api/apercu-nom", "apercu_nom"), ("POST", r"/api/parcourir", "parcourir"),
+    ("POST", r"/api/ouvrir-dossier", "ouvrir_dossier"), ("GET", r"/api/demarrage", "demarrage"), ("POST", r"/api/demarrage", "demarrage"),
+    ("GET", r"/api/ia/modeles", "modeles"), ("POST", r"/api/ia/connecter", "connecter"), ("POST", r"/api/ia/deconnecter", "deconnecter"),
+    ("POST", r"/api/liberer", "liberer"), ("GET", r"/api/messages", "messages"), ("DELETE", r"/api/messages", "effacer_messages"),
+    ("GET", r"/api/entree", "entree"), ("POST", r"/api/converser", "converser"), ("POST", r"/api/quitter", "quitter"), ("POST", r"/api/fenetre-fermee", "fenetre_fermee"),
+]
+ROUTES = [(m, re.compile(p + r"\Z"), a) for m, p, a in ROUTES]
+
+
+# --------------------------------------------------------------------------- HTTP
+
+
+class Requete(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version, sys_version = "Tiroir", ""
+    server: "Serveur"
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def corps(self, maxi: int = 1_000_000) -> bytes:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > maxi:
+            self.close_connection = True
+            raise Refus(413, "Ce fichier est trop lourd (60 Mo au plus).")
+        self.lu = True
+        return self.rfile.read(n)
+
+    def json(self) -> dict:
+        try:
+            v = json.loads(self.corps() or b"{}")
+        except ValueError:
+            raise Refus(400, "Demande illisible.") from None
+        if not isinstance(v, dict):
+            raise Refus(400, "Demande illisible.")
+        return v
+
+    def _controler(self) -> None:
+        """Seule la fenêtre de Tiroir peut parler au service, pas un site ouvert dans le navigateur."""
+        if self.headers.get("Host") not in self.server.hotes:
+            raise Refus(403, "Adresse refusée.")
+        origine = self.headers.get("Origin")
+        if origine and urlsplit(origine).netloc not in self.server.hotes:
+            raise Refus(403, "Origine refusée.")
+        cookie = SimpleCookie(self.headers.get("Cookie", "")).get("tiroir")
+        cle = self.headers.get("X-Tiroir-Cle") or (cookie.value if cookie else "")
+        if not hmac.compare_digest(cle.encode(), self.server.cle.encode()):
+            raise Refus(401, "Ouvrez Tiroir depuis son icône.")
+        if self.command != "GET" and self.headers.get("X-Tiroir") != "1":
+            raise Refus(403, "Demande refusée.")
+
+    def _traiter(self) -> None:
+        self.lu = False
+        u = urlsplit(self.path)
+        self.q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        chemin = unquote(u.path)
+        try:
+            if self.command == "GET" and "cle" in self.q and not chemin.startswith("/api/"):
+                return self._entrer()
+            if not chemin.startswith("/api/"):
+                return self._statique(chemin)
+            self._controler()
+            for methode, motif, action in ROUTES:
+                if methode == self.command and (m := motif.match(chemin)):
+                    return self._repondre(getattr(self.server.actions, action)(self, *m.groups()))
+            raise Refus(404, "Introuvable.")
+        except Refus as r:
+            self._json({"erreur": r.message}, r.code)
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as e:  # une erreur imprévue ne doit pas fermer l'application
+            self.server.t.base.noter(None, f"Erreur interne : {type(e).__name__}: {e}"[:300])
+            self._json({"erreur": "Une erreur est survenue. Réessayez."}, 500)
+
+    do_GET = do_POST = do_PUT = do_DELETE = _traiter
+
+    def _entetes(self, code: int, genre: str, taille: int | None, **plus) -> None:
+        if not self.lu and int(self.headers.get("Content-Length") or 0):
+            self.close_connection = True  # corps non lu : la connexion n'est pas réutilisable
+        self.send_response(code)
+        self.send_header("Content-Type", genre)
+        if taille is not None:
+            self.send_header("Content-Length", str(taille))
+        if taille is None or self.close_connection:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        for c, v in {
+            "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-store", **plus,
+        }.items():
+            self.send_header(c, v)
+        self.end_headers()
+
+    def _json(self, v: object, code: int = 200) -> None:
+        b = json.dumps(v, ensure_ascii=False).encode()
+        self._entetes(code, "application/json; charset=utf-8", len(b))
+        self.wfile.write(b)
+
+    def _repondre(self, r: object) -> None:
+        if isinstance(r, Flux):
+            self._entetes(200, "text/event-stream; charset=utf-8", None)
+            try:
+                for e in r.evenements:
+                    self.wfile.write(e.encode())
+                    self.wfile.flush()
+            except ConnectionError:
+                r.evenements.close()
+        elif isinstance(r, Fichier):
+            self._fichier(r.chemin, r.nom)
+        elif isinstance(r, Donnees):
+            self._entetes(200, r.genre, len(r.contenu), **{"Content-Disposition": f"attachment; filename*=UTF-8''{quote(r.nom)}"})
+            self.wfile.write(r.contenu)
+        else:
+            self._json(r)
+
+    def _fichier(self, chemin: Path, nom: str | None = None, cache: str = "no-store") -> None:
+        if not chemin.is_file():
+            raise Refus(404, "Introuvable.")
+        plus = {"Cache-Control": cache}
+        if nom:
+            plus["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(nom)}"
+        b = chemin.read_bytes()
+        self._entetes(200, mimetypes.guess_type(chemin.name)[0] or "application/octet-stream", len(b), **plus)
+        self.wfile.write(b)
+
+    def _entrer(self) -> None:
+        if self.headers.get("Host") not in self.server.hotes or not hmac.compare_digest(self.q["cle"].encode(), self.server.cle.encode()):
+            raise Refus(401, "Ouvrez Tiroir depuis son icône.")
+        self._entetes(303, "text/plain", 0, Location="/", **{"Set-Cookie": f"tiroir={self.server.cle}; HttpOnly; SameSite=Strict; Path=/"})
+
+    def _statique(self, chemin: str) -> None:
+        if self.headers.get("Host") not in self.server.hotes:
+            raise Refus(403, "Adresse refusée.")
+        f = (WEB / chemin.lstrip("/")).resolve()
+        if not f.is_relative_to(WEB.resolve()) or not f.is_file():
+            f = WEB / "index.html"
+        self._fichier(f, cache="max-age=31536000, immutable" if "assets" in f.parts else "no-store")
+
+
+class Serveur(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def __init__(self, t: Tiroir, cle: str, port: int = 0):
+        super().__init__(("127.0.0.1", port), Requete)
+        self.t, self.cle = t, cle
+        p = self.server_address[1]
+        self.hotes = {f"127.0.0.1:{p}", f"localhost:{p}"}
+        self.actions = Actions(t, self.shutdown)
+
+    def handle_error(self, request, client_address) -> None:
+        pass

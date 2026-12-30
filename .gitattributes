@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bmp binary
+*.ico binary
+*.woff2 binary
+tests/schema_1.sql text eol=lf
+tiroir/web/** linguist-generated

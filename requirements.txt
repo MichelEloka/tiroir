@@ -1,0 +1,8 @@
+# Application (tout fonctionne hors ligne une fois installé)
+pypdfium2==5.16.1
+rapidocr==3.10.1
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+psutil==7.2.2
+pywebview==6.2.1

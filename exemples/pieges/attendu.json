@@ -1,0 +1,77 @@
+{
+ "p01.pdf": {
+  "type": "facture",
+  "date_document": "2026-11-14",
+  "emetteur": "Bois & Copeaux",
+  "numero": "BC-8841",
+  "date_echeance": "2026-12-14",
+  "total_ht": 1240.0,
+  "tva": 248.0,
+  "total_ttc": 1488.0
+ },
+ "p02.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-06",
+  "emetteur": "Énergie Hypothétique",
+  "numero": "40 118 552 903",
+  "total_ht": 240.0,
+  "tva": 48.0,
+  "total_ttc": 288.0
+ },
+ "p03.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-03",
+  "emetteur": "Cabinet Conjecture",
+  "numero": "2026/114",
+  "total_ht": 900.0,
+  "tva": 180.0,
+  "total_ttc": 1080.0
+ },
+ "p04.jpg": {
+  "type": "courrier",
+  "date_document": "2026-12-12",
+  "emetteur": "BANQUE DE L'EXEMPLE"
+ },
+ "p05.pdf": {
+  "type": "devis",
+  "date_document": "2026-11-09",
+  "emetteur": "Toitures Supposées",
+  "numero": "OP-552",
+  "total_ht": 12500.0,
+  "tva": 1250.0,
+  "total_ttc": 13750.0
+ },
+ "p06.pdf": {
+  "type": "facture",
+  "date_document": "2026-12-01",
+  "emetteur": "Nuage Bureau SAS",
+  "numero": "NB-2026-12-0071",
+  "date_echeance": "2026-12-31",
+  "total_ht": 60.0,
+  "tva": 12.0,
+  "total_ttc": 72.0
+ },
+ "p07.jpg": {
+  "type": "facture",
+  "date_document": "2026-11-28",
+  "emetteur": "GARAGE DU PROTOTYPE",
+  "numero": "005512",
+  "total_ht": 90.0,
+  "tva": 18.0,
+  "total_ttc": 108.0
+ },
+ "p08.pdf": {
+  "type": "autre",
+  "a_verifier": true
+ },
+ "p09.pdf": {
+  "type": "courrier",
+  "date_document": "2026-12-04",
+  "emetteur": "SERVICE DES IMPÔTS IMAGINAIRES",
+  "numero": "CFE-2026-88120"
+ },
+ "p10.pdf": {
+  "type": "facture",
+  "a_verifier": true
+ }
+}
